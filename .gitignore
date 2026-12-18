@@ -28,4 +28,3 @@ supabase/.temp/
 .env.migration
 
 .amplify/
-amplify_outputs.json
