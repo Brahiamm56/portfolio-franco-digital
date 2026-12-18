@@ -2017,11 +2017,12 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
             )}
           </div>
 
-          {selectionToast && (
+          {selectionToast && createPortal(
             <div className="gallery-selection-toast" role="status" aria-live="polite">
               <span className="gallery-selection-toast__dot">✓</span>
               <span>{selectionToast}</span>
-            </div>
+            </div>,
+            document.body,
           )}
         </>
       )}

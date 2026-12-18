@@ -2538,3 +2538,48 @@ button.gallery-sidebar__link {
   width: 100%;
   white-space: nowrap;
 }
+
+
+/* ── Toast visible encima del Lightbox + Carrito amplio con fotos grandes ── */
+.gallery-selection-toast {
+  z-index: 1100;
+}
+.gallery-cart-dropdown {
+  width: min(600px, calc(100vw - 1.5rem));
+  max-height: 84vh;
+}
+.gallery-cart-dropdown__list {
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: .75rem;
+}
+.gallery-cart-dropdown__item {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .45rem;
+  padding: .45rem;
+}
+.gallery-cart-dropdown__thumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+}
+.gallery-cart-dropdown__info {
+  padding-inline: .15rem;
+}
+.gallery-cart-dropdown__remove {
+  position: absolute;
+  top: .7rem;
+  right: .7rem;
+  background: rgba(12, 14, 16, .82);
+  border: 1px solid rgba(255, 255, 255, .2);
+  color: #ff6b7f;
+  backdrop-filter: blur(6px);
+}
+@media (max-width: 520px) {
+  .gallery-cart-dropdown__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .6rem;
+  }
+}
