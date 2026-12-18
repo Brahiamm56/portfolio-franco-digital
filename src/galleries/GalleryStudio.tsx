@@ -1452,11 +1452,11 @@ async function downloadPhotoAsset(url: string, rawFilename: string, withWatermar
   const baseName = cleanPhotoFilename(rawFilename) || 'foto.jpg'
   const fileName = withWatermark ? baseName.replace(/(\.[^.]+)?$/, '.jpg') : baseName
   try {
-    const response = await fetch(url, { mode: 'cors' })
-    if (!response.ok) throw new Error('Fetch failed')
+    const response = await fetch(url, { mode: 'cors', cache: 'no-store' })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const rawBlob = await response.blob()
     const finalBlob = withWatermark ? await renderWatermarkedBlob(rawBlob) : rawBlob
-    const downloadBlob = new Blob([finalBlob], { type: finalBlob.type || 'image/jpeg' })
+    const downloadBlob = new Blob([finalBlob], { type: 'application/octet-stream' })
     const blobUrl = URL.createObjectURL(downloadBlob)
     const a = document.createElement('a')
     a.href = blobUrl
@@ -1470,17 +1470,8 @@ async function downloadPhotoAsset(url: string, rawFilename: string, withWatermar
       URL.revokeObjectURL(blobUrl)
     }, 15000)
     return true
-  } catch {
-    const a = document.createElement('a')
-    a.href = url
-    a.download = fileName
-    a.target = '_blank'
-    a.rel = 'noopener noreferrer'
-    document.body.appendChild(a)
-    a.click()
-    setTimeout(() => {
-      a.remove()
-    }, 1500)
+  } catch (err) {
+    console.error('Error al descargar la foto:', err)
     return false
   }
 }
@@ -1533,6 +1524,7 @@ function PublicPhotoItem({
         <img
           src={photo.url}
           alt={`${galleryTitle}, foto ${index + 1}`}
+          crossOrigin="anonymous"
           loading={index < 12 ? 'eager' : 'lazy'}
           fetchPriority={index < 4 ? 'high' : 'auto'}
           decoding="async"
