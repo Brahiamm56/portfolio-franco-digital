@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { RiBriefcase4Line, RiCameraLensFill, RiHome5Line, RiLayoutGridLine, RiMailSendLine } from 'react-icons/ri'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import francoLogo from './assets/franco-digital-logo.png'
@@ -253,23 +254,15 @@ function HomePage({ navigate }: { navigate: Navigate }) {
 
         <div className="hero-layout">
           <div className="hero-copy">
-            <div className="hero-brand-identity">
-              <img src={francoLogo} alt="Franco Digital" className="hero-brand-identity__logo" />
-              <div className="hero-brand-identity__text">
-                <strong>FRANCO DIGITAL</strong>
-                <span>Diseñador gráfico · Fotógrafo profesional</span>
-              </div>
-            </div>
-
-            <h1 id="hero-title">Diseño que <em>se mueve.</em><br />Imágenes que quedan.</h1>
-            <p className="hero-intro">Identidad visual, contenido y fotografía para marcas, clubes y proyectos que quieren comunicar con una imagen propia.</p>
+            <span className="hero-pill">Fotografía deportiva · Diseño visual · Eventos</span>
+            <p className="hero-intro">Cobertura de eventos, identidad visual y contenido para marcas, clubes y proyectos con presencia propia.</p>
             <div className="hero-actions">
               <div className="hero-primary-links">
-                <a className="text-link" href="/#work" onClick={follow('/#work')}>
-                  <span>Explorar proyectos</span><span className="link-arrow" aria-hidden="true">↘</span>
+                <a className="hero-cta-btn hero-cta-btn--primary" href="/galerias" onClick={follow('/galerias')}>
+                  <span>Ver galerías</span><span className="link-arrow" aria-hidden="true">↗</span>
                 </a>
-                <a className="text-link text-link--accent" href="/galerias" onClick={follow('/galerias')}>
-                  <span>Galerías de eventos</span><span className="link-arrow" aria-hidden="true">↗</span>
+                <a className="hero-cta-btn" href="/#work" onClick={follow('/#work')}>
+                  <span>Explorar proyectos</span><span className="link-arrow" aria-hidden="true">↘</span>
                 </a>
               </div>
               <div className="hero-socials">
@@ -695,6 +688,31 @@ function App() {
         <Suspense fallback={<div className="route-view"><p className="eyebrow">ARCHIVO PÚBLICO</p><p>Cargando galerías…</p></div>}><GalleryStudio mode="directory" onNavigate={navigate} /></Suspense>
       ) : (
         <section className="route-view not-found"><p className="eyebrow">Error 404</p><h1>Esta página<br /><em>no existe.</em></h1><a className="text-link" href="/" onClick={internalLink('/')}><span>Volver al inicio</span><span>→</span></a></section>
+      )}
+
+      {!sharedGalleryToken && (
+        <nav className="floating-taskbar" aria-label="Navegación rápida">
+          <a className={`floating-taskbar__item ${pathname === '/' ? 'is-active' : ''}`} href="/" onClick={internalLink('/')}>
+            <RiHome5Line aria-hidden="true" />
+            <span>Inicio</span>
+          </a>
+          <a className={`floating-taskbar__item ${activeProject ? 'is-active' : ''}`} href="/#work" onClick={internalLink('/#work')}>
+            <RiLayoutGridLine aria-hidden="true" />
+            <span>Proyectos</span>
+          </a>
+          <a className={`floating-taskbar__center ${pathname === '/galerias' ? 'is-active' : ''}`} href="/galerias" onClick={internalLink('/galerias')} aria-label="Galerías de eventos">
+            <RiCameraLensFill aria-hidden="true" />
+            <span>Galerías</span>
+          </a>
+          <a className="floating-taskbar__item" href="/#services" onClick={internalLink('/#services')}>
+            <RiBriefcase4Line aria-hidden="true" />
+            <span>Servicios</span>
+          </a>
+          <a className="floating-taskbar__item" href="/#contact" onClick={internalLink('/#contact')}>
+            <RiMailSendLine aria-hidden="true" />
+            <span>Contacto</span>
+          </a>
+        </nav>
       )}
       </>}
     </main>
