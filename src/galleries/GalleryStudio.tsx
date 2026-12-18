@@ -3,7 +3,8 @@ import { RiDownloadLine } from 'react-icons/ri'
 import loginBackground from '../assets/projects/hercules/01.webp'
 import francoLogo from '../assets/franco-digital-logo.png'
 import francoPortrait from '../assets/franco-acuna-portrait.jpg'
-import { supabase } from './supabaseClient'
+import { isAdminSession, signInAdmin, signOut } from './awsAuth'
+import { isAwsConfigured } from './awsClient'
 import {
   addGalleryPhotos,
   cleanPhotoFilename,
@@ -407,18 +408,14 @@ function AdminLogin({ onSignedIn }: { onSignedIn: () => void }) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!supabase) return
+    if (!isAwsConfigured) return
     setBusy(true)
     setError('')
     try {
-      const { error: authError } = await supabase.auth.signInWithPassword({ email, password })
-      if (authError) {
-        setError('Revisá el correo y la contraseña e intentá de nuevo.')
-        return
-      }
+      await signInAdmin(email, password)
       onSignedIn()
-    } catch {
-      setError('No pudimos verificar el acceso. Intentá nuevamente en unos minutos.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No pudimos verificar el acceso. Intentá nuevamente en unos minutos.')
     } finally {
       setBusy(false)
     }
@@ -441,7 +438,7 @@ function AdminLogin({ onSignedIn }: { onSignedIn: () => void }) {
           <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
           {error && <p className="gallery-form-error" role="alert">{error}</p>}
           <button className="gallery-button gallery-button--primary" type="submit" disabled={busy}>{busy ? 'Ingresando…' : 'Ingresar al panel'}<span>↗</span></button>
-          <p className="gallery-login__note">La cuenta de acceso se configura desde Supabase.</p>
+        <p className="gallery-login__note">La cuenta de acceso se configura desde AWS Cognito.</p>
         </form>
       </div>
     </main>
@@ -996,13 +993,13 @@ function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
         <p className="gallery-sidebar__label">GESTIÓN</p>
         <a className="gallery-sidebar__link is-current" href="#galerias"><span>▦</span> Galerías <i>{galleries.length.toString().padStart(2, '0')}</i></a>
         <a className="gallery-sidebar__link" href="/">↗ <span>Ver sitio</span></a>
-        <div className="gallery-sidebar__bottom"><span className="gallery-avatar">FA</span><span><strong>Franco Acuña</strong><small>Fotógrafo</small></span>{supabase && <button type="button" onClick={onSignOut} aria-label="Cerrar sesión">↗</button>}</div>
+        <div className="gallery-sidebar__bottom"><span className="gallery-avatar">FA</span><span><strong>Franco Acuña</strong><small>Fotógrafo</small></span>{isAwsConfigured && <button type="button" onClick={onSignOut} aria-label="Cerrar sesión">↗</button>}</div>
       </aside>
 
       <main className="gallery-main" id="galerias">
         <header className="gallery-topbar"><div><span>ARCHIVO / GALERÍAS</span><strong>Panel de fotografía</strong></div><span className={`gallery-mode ${usingDemoGalleryStore ? 'is-demo' : ''}`}><i />{usingDemoGalleryStore ? 'DEMO LOCAL' : 'EN LÍNEA'}</span></header>
         <div className="gallery-content">
-          {usingDemoGalleryStore && <div className="gallery-demo-banner"><span>i</span><p><strong>Estás en modo demo.</strong> Los datos se guardan en este navegador. Para compartir galerías entre dispositivos, configurá Supabase.</p></div>}
+          {usingDemoGalleryStore && <div className="gallery-demo-banner"><span>i</span><p><strong>Estás en modo demo.</strong> Los datos se guardan en este navegador. Para compartir galerías entre dispositivos, generá la configuración de AWS.</p></div>}
           <section className="gallery-welcome"><h1>Espacio de trabajo</h1><button type="button" className="gallery-button gallery-button--primary" onClick={() => setShowCreate(true)}>Nueva galería <span>＋</span></button></section>
           {notice && <div className="gallery-notice" role="status"><span>✓</span>{notice}<button type="button" onClick={() => setNotice('')} aria-label="Cerrar">×</button></div>}
           {error && <div className="gallery-error" role="alert">{error}<button type="button" onClick={() => setError('')} aria-label="Cerrar">×</button></div>}
@@ -2381,35 +2378,30 @@ export default function GalleryStudio({
   const [signedIn, setSignedIn] = useState(usingDemoGalleryStore)
 
   useEffect(() => {
-    if (!supabase) return
+    if (!isAwsConfigured) return
     let mounted = true
-    supabase.auth.getSession().then(({ data }) => {
+    isAdminSession().then((admin) => {
       if (mounted) {
-        setSignedIn(Boolean(data.session))
+        setSignedIn(admin)
         setAuthReady(true)
       }
     })
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSignedIn(Boolean(session))
-      setAuthReady(true)
-    })
     return () => {
       mounted = false
-      authListener.subscription.unsubscribe()
     }
   }, [])
 
   if (mode === 'gallery') return <PublicGallery token={token} onNavigate={onNavigate} />
   if (mode === 'directory') return <PublicGalleryDirectory onNavigate={onNavigate} />
-  if (!supabase && !usingDemoGalleryStore) {
+  if (!isAwsConfigured && !usingDemoGalleryStore) {
     return <main className="gallery-client__state"><h1>Panel no disponible</h1><p>La conexión segura no está configurada. Contactá al administrador del sitio.</p></main>
   }
   if (!authReady) return <div className="gallery-client__state"><span className="gallery-spinner" /><p>Abriendo el panel…</p></div>
   if (!signedIn) return <AdminLogin onSignedIn={() => setSignedIn(true)} />
 
-  const signOut = async () => {
-    await supabase?.auth.signOut()
+  const handleSignOut = async () => {
+    await signOut()
     setSignedIn(false)
   }
-  return <AdminDashboard onSignOut={() => void signOut()} />
+  return <AdminDashboard onSignOut={() => void handleSignOut()} />
 }

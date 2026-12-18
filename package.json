@@ -8,10 +8,14 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "optimize:images": "node scripts/optimize-images.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "amplify:sandbox": "ampx sandbox",
+    "amplify:deploy": "ampx deploy --identifier franco-digital"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.118.0",
+    "@aws-sdk/client-s3": "^3.1188.0",
+    "@aws-sdk/s3-request-presigner": "^3.1188.0",
+    "aws-amplify": "^6.22.2",
     "gsap": "^3.15.0",
     "jspdf": "4.2.1",
     "ogl": "^1.0.11",
@@ -20,10 +24,15 @@
     "react-icons": "^5.7.0"
   },
   "devDependencies": {
+    "@aws-amplify/backend": "^1.25.1",
+    "@aws-amplify/backend-cli": "^1.10.1",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "aws-cdk-lib": "^2.278.0",
+    "constructs": "^10.8.1",
+    "esbuild": "^0.28.2",
     "oxlint": "^1.81.0",
     "sharp": "^0.35.5",
     "typescript": "~6.0.2",
