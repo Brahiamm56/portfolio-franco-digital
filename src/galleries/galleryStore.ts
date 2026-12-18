@@ -57,7 +57,29 @@ type DemoPhoto = Omit<GalleryPhoto, 'url'>
 type DemoGallery = Omit<PhotoGallery, 'photos'> & { photos: DemoPhoto[] }
 const publishedGalleryCache = new Map<string, { data: PublicPhotoGallery; timestamp: number }>()
 let publishedListCache: { data: PublishedGalleryLink[]; timestamp: number } | null = null
-const PUBLISHED_CACHE_TTL = 5 * 60 * 1000
+const PUBLISHED_CACHE_TTL = 10 * 60 * 1000
+const PUBLISHED_LIST_STORAGE_KEY = 'franco_digital_public_list_v1'
+const PUBLISHED_GALLERY_STORAGE_PREFIX = 'franco_digital_public_gallery_v1_'
+
+function readStoredCache<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { data: T; timestamp: number }
+    if (!parsed || Date.now() - parsed.timestamp > PUBLISHED_CACHE_TTL) return null
+    return parsed.data
+  } catch {
+    return null
+  }
+}
+
+function writeStoredCache<T>(key: string, data: T) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ data, timestamp: Date.now() }))
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function invalidatePublishedGalleryCaches(token?: string) {
   if (token) publishedGalleryCache.delete(token)
@@ -360,8 +382,17 @@ export async function deleteGallery(galleryId: string) {
 }
 
 export async function getPublishedGallery(shareToken: string, forceFresh = false): Promise<PublicPhotoGallery | null> {
-  const cached = publishedGalleryCache.get(shareToken)
-  if (!forceFresh && cached && Date.now() - cached.timestamp < PUBLISHED_CACHE_TTL) return cached.data
+  if (!forceFresh) {
+    const cached = publishedGalleryCache.get(shareToken)
+    if (cached && Date.now() - cached.timestamp < PUBLISHED_CACHE_TTL) return cached.data
+    if (!usingDemoGalleryStore) {
+      const stored = readStoredCache<PublicPhotoGallery>(`${PUBLISHED_GALLERY_STORAGE_PREFIX}${shareToken}`)
+      if (stored) {
+        publishedGalleryCache.set(shareToken, { data: stored, timestamp: Date.now() })
+        return stored
+      }
+    }
+  }
   if (usingDemoGalleryStore) {
     const gallery = readDemoGalleries().find((item) => item.shareToken === shareToken && item.status === 'published')
     if (!gallery) return null
@@ -395,7 +426,14 @@ export async function getPublishedGallery(shareToken: string, forceFresh = false
     coverPhotoUrl: cover?.url ?? null,
     photos: mappedPhotos,
   }
-  publishedGalleryCache.set(shareToken, { data: result, timestamp: Date.now() }); return result
+  publishedGalleryCache.set(shareToken, { data: result, timestamp: Date.now() })
+  writeStoredCache(`${PUBLISHED_GALLERY_STORAGE_PREFIX}${shareToken}`, result)
+  return result
+}
+
+export function prefetchPublishedGallery(shareToken: string) {
+  if (!shareToken || usingDemoGalleryStore) return
+  void getPublishedGallery(shareToken).catch(() => undefined)
 }
 
 export async function refreshGalleryPhotosForExport(galleryId: string) { return (await listGalleries()).find((gallery) => gallery.id === galleryId)?.photos ?? [] }
@@ -415,6 +453,13 @@ export async function saveGalleryPhotoSelections(shareToken: string, photoIds: s
 
 export async function listPublishedGalleries(forceFresh = false) {
   if (!forceFresh && publishedListCache && Date.now() - publishedListCache.timestamp < PUBLISHED_CACHE_TTL) return publishedListCache.data
+  if (!forceFresh && !usingDemoGalleryStore) {
+    const stored = readStoredCache<PublishedGalleryLink[]>(PUBLISHED_LIST_STORAGE_KEY)
+    if (stored) {
+      publishedListCache = { data: stored, timestamp: Date.now() }
+      return stored
+    }
+  }
   if (usingDemoGalleryStore) {
     const result = await Promise.all(readDemoGalleries().filter((gallery) => gallery.status === 'published').map(async (gallery) => {
       const photos = await demoPhotos(gallery); const previews = photos.slice(0, 4).map(({ id, url }) => ({ id, url })); const cover = previews.find((photo) => photo.id === gallery.coverPhotoId) ?? previews[0]
@@ -440,7 +485,9 @@ export async function listPublishedGalleries(forceFresh = false) {
         .filter((photo): photo is NonNullable<typeof photo> => Boolean(photo))
         .map((photo) => ({ id: photo.id, url: photo.url })),
     }))
-  publishedListCache = { data: result, timestamp: Date.now() }; return result
+  publishedListCache = { data: result, timestamp: Date.now() }
+  writeStoredCache(PUBLISHED_LIST_STORAGE_KEY, result)
+  return result
 }
 
 export function galleryShareUrl(shareToken: string) { return `${window.location.origin}/galeria/${shareToken}` }

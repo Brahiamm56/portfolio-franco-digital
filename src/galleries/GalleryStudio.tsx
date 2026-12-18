@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { RiDownloadLine } from 'react-icons/ri'
 import loginBackground from '../assets/projects/hercules/01.webp'
 import francoLogo from '../assets/franco-digital-logo.png'
@@ -14,6 +15,7 @@ import {
   getPublishedGallery,
   listPublishedGalleries,
   listGalleries,
+  prefetchPublishedGallery,
   refreshGalleryPhotosForExport,
   saveGalleryPhotoSelections,
   setAllGalleryPhotosWatermark,
@@ -362,11 +364,11 @@ function GalleryPhotoManager({
               <div className="gallery-photo-manager__cell-buttons">
                 <button
                   type="button"
-                  className={`gallery-photo-manager__action-btn ${isCover ? 'is-active' : ''}`}
+                  className={`gallery-photo-manager__action-btn gallery-photo-manager__cover-btn ${isCover ? 'is-active' : ''}`}
                   title={isCover ? 'Foto de portada actual' : 'Fijar esta foto como portada del evento'}
                   onClick={() => onSetCover(photo.id)}
                 >
-                  {isCover ? '★ Portada' : '☆ Portada'}
+                  <span aria-hidden="true">{isCover ? '★' : '☆'}</span> Portada
                 </button>
                 <button
                   type="button"
@@ -374,7 +376,7 @@ function GalleryPhotoManager({
                   title={hasWatermark ? 'Tiene marca de agua activa. Clic para quitarla.' : 'Sin marca de agua. Clic para activarla.'}
                   onClick={() => onToggleWatermark(photo.id, !hasWatermark)}
                 >
-                  {hasWatermark ? '✓ Marcada' : 'Sin marca'}
+                  <span aria-hidden="true">{hasWatermark ? '◉' : '○'}</span> {hasWatermark ? 'Con marca de agua' : 'Sin marca de agua'}
                 </button>
                 <button
                   type="button"
@@ -382,7 +384,7 @@ function GalleryPhotoManager({
                   title={allowDownload ? 'Descarga habilitada. Clic para deshabilitar.' : 'Descarga deshabilitada. Clic para habilitar.'}
                   onClick={() => onToggleDownload(photo.id, !allowDownload)}
                 >
-                  {allowDownload ? '↓ Descarga' : 'Sin descarga'}
+                  <span aria-hidden="true">{allowDownload ? '⬇' : '⊘'}</span> {allowDownload ? 'Con descarga' : 'Sin descarga'}
                 </button>
               </div>
             </div>
@@ -487,6 +489,18 @@ function GalleryCard({
   const [configOpen, setConfigOpen] = useState(false)
   const totalPhotos = gallery.photos.length
   const shareUrl = galleryShareUrl(gallery.shareToken)
+
+  useEffect(() => {
+    if (!configOpen) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setConfigOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [configOpen])
 
   return (
     <article className="gallery-card">
@@ -594,10 +608,10 @@ function GalleryCard({
         )}
       </div>
 
-      {/* ── Panel de configuración (Modal) ── */}
-      {configOpen && totalPhotos > 0 && (
+      {/* ── Panel de configuración (Portal al body para evitar clipping/transform de la card) ── */}
+      {configOpen && totalPhotos > 0 && createPortal(
         <div className="gallery-modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setConfigOpen(false) }}>
-        <div className="gallery-card__config-panel gallery-card__config-panel--modal">
+          <div className="gallery-card__config-panel gallery-card__config-panel--modal" role="dialog" aria-modal="true" aria-label={`Configuración de ${gallery.title}`}>
           {/* Header sticky del panel con botón guardar */}
           <div className="gallery-card__config-sticky-bar">
             <div className="gallery-card__config-title">
@@ -720,8 +734,9 @@ function GalleryCard({
             onToggleWatermark={onToggleWatermark}
             onToggleDownload={onToggleDownload}
           />
-        </div>
-        </div>
+          </div>
+        </div>,
+        document.body,
       )}
     </article>
   )
@@ -1361,54 +1376,110 @@ function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
   )
 }
 
-async function downloadPhotoAsset(url: string, rawFilename: string): Promise<boolean> {
-  const fileName = cleanPhotoFilename(rawFilename) || 'foto.jpg'
+async function renderWatermarkedBlob(sourceBlob: Blob): Promise<Blob> {
+  const bitmapUrl = URL.createObjectURL(sourceBlob)
   try {
-    const response = await fetch(url)
-    if (!response.ok) throw new Error('Fetch failed')
-    const blob = await response.blob()
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = reject
+      el.src = bitmapUrl
+    })
+    const width = img.naturalWidth || img.width
+    const height = img.naturalHeight || img.height
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return sourceBlob
+    ctx.drawImage(img, 0, 0, width, height)
 
-    // En iOS Safari / iPhone con Web Share API de archivos:
-    // Permite guardar directamente a la app Fotos (Carrete) o Archivos
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
-      try {
-        const file = new File([blob], fileName, { type: blob.type || 'image/jpeg' })
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({
-            files: [file],
-            title: fileName,
-          })
-          return true
-        }
-      } catch (shareErr) {
-        if (shareErr instanceof Error && shareErr.name === 'AbortError') {
-          return true
-        }
+    const minDim = Math.min(width, height)
+    const patternFontSize = Math.max(18, Math.round(minDim * 0.032))
+
+    ctx.save()
+    ctx.translate(width / 2, height / 2)
+    ctx.rotate(-Math.PI / 6)
+    ctx.font = `700 ${patternFontSize}px "Space Grotesk", sans-serif`
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const stepX = patternFontSize * 9.5
+    const stepY = patternFontSize * 4.2
+    const diag = Math.hypot(width, height)
+    for (let y = -diag; y <= diag; y += stepY) {
+      for (let x = -diag; x <= diag; x += stepX) {
+        ctx.fillText('FRANCO DIGITAL', x, y)
       }
     }
+    ctx.restore()
 
-    const blobUrl = URL.createObjectURL(blob)
+    // Pill central FRANCO DIGITAL
+    const pillFontSize = Math.max(16, Math.round(minDim * 0.034))
+    ctx.save()
+    ctx.font = `700 ${pillFontSize}px "Space Grotesk", sans-serif`
+    const label = 'FRANCO DIGITAL'
+    const metrics = ctx.measureText(label)
+    const padX = pillFontSize * 1.15
+    const padY = pillFontSize * 0.52
+    const boxW = metrics.width + padX * 2
+    const boxH = pillFontSize + padY * 2
+    const boxX = (width - boxW) / 2
+    const boxY = (height - boxH) / 2
+    const radius = boxH / 2
+    ctx.fillStyle = 'rgba(12, 14, 16, 0.62)'
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)'
+    ctx.lineWidth = Math.max(1.5, pillFontSize * 0.08)
+    ctx.beginPath()
+    ctx.roundRect(boxX, boxY, boxW, boxH, radius)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(label, width / 2, height / 2)
+    ctx.restore()
+
+    return await new Promise<Blob>((resolve) => {
+      canvas.toBlob((out) => resolve(out ?? sourceBlob), 'image/jpeg', 0.92)
+    })
+  } finally {
+    URL.revokeObjectURL(bitmapUrl)
+  }
+}
+
+async function downloadPhotoAsset(url: string, rawFilename: string, withWatermark = true): Promise<boolean> {
+  const baseName = cleanPhotoFilename(rawFilename) || 'foto.jpg'
+  const fileName = withWatermark ? baseName.replace(/(\.[^.]+)?$/, '.jpg') : baseName
+  try {
+    const response = await fetch(url, { mode: 'cors' })
+    if (!response.ok) throw new Error('Fetch failed')
+    const rawBlob = await response.blob()
+    const finalBlob = withWatermark ? await renderWatermarkedBlob(rawBlob) : rawBlob
+    const downloadBlob = new Blob([finalBlob], { type: finalBlob.type || 'image/jpeg' })
+    const blobUrl = URL.createObjectURL(downloadBlob)
     const a = document.createElement('a')
     a.href = blobUrl
     a.download = fileName
     a.rel = 'noopener noreferrer'
+    a.style.display = 'none'
     document.body.appendChild(a)
     a.click()
     setTimeout(() => {
-      document.body.removeChild(a)
+      a.remove()
       URL.revokeObjectURL(blobUrl)
-    }, 5000)
+    }, 15000)
     return true
   } catch {
     const a = document.createElement('a')
     a.href = url
-    a.target = '_blank'
     a.download = fileName
+    a.target = '_blank'
     a.rel = 'noopener noreferrer'
     document.body.appendChild(a)
     a.click()
     setTimeout(() => {
-      document.body.removeChild(a)
+      a.remove()
     }, 1500)
     return false
   }
@@ -1439,7 +1510,7 @@ function PublicPhotoItem({
     setIsDownloading(true)
     try {
       const fileName = cleanPhotoFilename(photo.filename) || `foto-${index + 1}.jpg`
-      await downloadPhotoAsset(photo.url, fileName)
+      await downloadPhotoAsset(photo.url, fileName, photo.hasWatermark !== false)
     } finally {
       setTimeout(() => setIsDownloading(false), 800)
     }
@@ -1462,8 +1533,8 @@ function PublicPhotoItem({
         <img
           src={photo.url}
           alt={`${galleryTitle}, foto ${index + 1}`}
-          loading={index < 4 ? 'eager' : 'lazy'}
-          fetchPriority={index < 2 ? 'high' : 'auto'}
+          loading={index < 12 ? 'eager' : 'lazy'}
+          fetchPriority={index < 4 ? 'high' : 'auto'}
           decoding="async"
           draggable={false}
           onContextMenu={(e) => e.preventDefault()}
@@ -1514,136 +1585,6 @@ function TrashIcon({ className = '' }: { className?: string }) {
         strokeLinejoin="round"
       />
     </svg>
-  )
-}
-
-function CartBottomSheet({
-  isOpen,
-  onClose,
-  photos,
-  total,
-  orderUrl,
-  onRemovePhoto,
-}: {
-  isOpen: boolean
-  onClose: () => void
-  photos: { id: string; filename: string; priceArs: number; url: string }[]
-  total: number
-  orderUrl: string
-  onRemovePhoto: (id: string) => void
-}) {
-  useEffect(() => {
-    if (!isOpen) return
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.body.style.overflow = prevOverflow
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [isOpen, onClose])
-
-  if (!isOpen) return null
-
-  return (
-    <div className="gallery-bottom-sheet" role="dialog" aria-modal="true" aria-label="Carrito de fotos">
-      <div className="gallery-bottom-sheet__backdrop" onClick={onClose} aria-hidden="true" />
-      <div className="gallery-bottom-sheet__panel">
-        <div
-          className="gallery-bottom-sheet__handle-bar"
-          onClick={onClose}
-          role="button"
-          tabIndex={0}
-          aria-label="Cerrar panel"
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClose() } }}
-        >
-          <span className="gallery-bottom-sheet__handle" />
-        </div>
-
-        <header className="gallery-bottom-sheet__header">
-          <div className="gallery-bottom-sheet__header-title">
-            <ReiconCart className="gallery-bottom-sheet__header-icon" />
-            <h3>Fotos en el carrito</h3>
-            <span className="gallery-bottom-sheet__count">{photos.length}</span>
-          </div>
-          <button
-            type="button"
-            className="gallery-bottom-sheet__close"
-            onClick={onClose}
-            aria-label="Cerrar carrito"
-          >
-            ✕
-          </button>
-        </header>
-
-        <div className="gallery-bottom-sheet__body">
-          {photos.length === 0 ? (
-            <div className="gallery-bottom-sheet__empty">
-              <p>Todavía no agregaste fotos a tu carrito.</p>
-              <button
-                type="button"
-                className="gallery-button gallery-button--small"
-                onClick={onClose}
-              >
-                Volver a la galería
-              </button>
-            </div>
-          ) : (
-            <ul className="gallery-bottom-sheet__list">
-              {photos.map((photo) => (
-                <li key={photo.id} className="gallery-bottom-sheet__item">
-                  <img
-                    src={photo.url}
-                    alt={photo.filename}
-                    className="gallery-bottom-sheet__thumb"
-                    loading="lazy"
-                  />
-                  <div className="gallery-bottom-sheet__item-info">
-                    <span className="gallery-bottom-sheet__item-name" title={photo.filename}>
-                      {photo.filename.replace(/^\[PORTADA\]\s*/i, '')}
-                    </span>
-                    <span className="gallery-bottom-sheet__item-price">
-                      {photo.priceArs ? currency.format(photo.priceArs) : 'Sin cargo'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="gallery-bottom-sheet__remove"
-                    onClick={() => onRemovePhoto(photo.id)}
-                    aria-label={`Quitar ${photo.filename} del carrito`}
-                    title="Quitar foto"
-                  >
-                    <TrashIcon />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {photos.length > 0 && (
-          <footer className="gallery-bottom-sheet__footer">
-            <div className="gallery-bottom-sheet__subtotal">
-              <span>Total ({photos.length} {photos.length === 1 ? 'foto' : 'fotos'})</span>
-              <strong>{currency.format(total)}</strong>
-            </div>
-            <a
-              href={orderUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="gallery-bottom-sheet__cta"
-              onClick={onClose}
-            >
-              <WhatsAppLogo className="gallery-bottom-sheet__whatsapp-icon" />
-              <span>Pedir por WhatsApp</span>
-            </a>
-          </footer>
-        )}
-      </div>
-    </div>
   )
 }
 
@@ -1704,6 +1645,8 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
   const [unavailable, setUnavailable] = useState(false)
   const [selectionError, setSelectionError] = useState('')
   const [cartSheetOpen, setCartSheetOpen] = useState(false)
+  const [selectionToast, setSelectionToast] = useState<string | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
   const [isDownloadingLightbox, setIsDownloadingLightbox] = useState(false)
   const selectionQueue = useRef(Promise.resolve())
 
@@ -1748,7 +1691,7 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
     setIsDownloadingLightbox(true)
     try {
       const fileName = cleanPhotoFilename(currentPhoto.filename) || `foto-${previewIndex + 1}.jpg`
-      await downloadPhotoAsset(currentPhoto.url, fileName)
+      await downloadPhotoAsset(currentPhoto.url, fileName, currentPhoto.hasWatermark !== false)
     } finally {
       setTimeout(() => setIsDownloadingLightbox(false), 800)
     }
@@ -1791,9 +1734,19 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
   const orderUrl = `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(message)}`
 
   const togglePhoto = (id: string) => {
-    const next = selected.includes(id) ? selected.filter((photoId) => photoId !== id) : [...selected, id]
+    const adding = !selected.includes(id)
+    const next = adding ? [...selected, id] : selected.filter((photoId) => photoId !== id)
     setSelected(next)
     setSelectionError('')
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    if (adding) {
+      const nextPhotos = gallery?.photos.filter((p) => next.includes(p.id)) ?? []
+      const nextTotal = nextPhotos.reduce((sum, p) => sum + p.priceArs, 0)
+      setSelectionToast(`${next.length} ${next.length === 1 ? 'foto seleccionada' : 'fotos seleccionadas'} · ${currency.format(nextTotal)}`)
+      toastTimerRef.current = window.setTimeout(() => setSelectionToast(null), 2000)
+    } else if (next.length === 0) {
+      setSelectionToast(null)
+    }
     selectionQueue.current = selectionQueue.current
       .catch(() => undefined)
       .then(() => saveGalleryPhotoSelections(token, next))
@@ -1851,8 +1804,20 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
             </div>
 
             <div className="gallery-client__hero-body">
-              <div className="gallery-client__hero-avatar">
-                <img src={francoLogo} alt="Franco Digital" className="public-gallery-hero__logo" />
+              <div className="gallery-client__hero-brand-row">
+                <div className="gallery-client__hero-avatar">
+                  <img src={francoLogo} alt="Franco Digital" className="public-gallery-hero__logo" />
+                </div>
+                <a
+                  href="https://www.instagram.com/francodigital__/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="gallery-client__hero-instagram"
+                  aria-label="Instagram @francodigital__"
+                >
+                  <ReiconInstagram className="public-gallery-hero__instagram-icon" />
+                  <span>@francodigital__</span>
+                </a>
               </div>
               <p className="gallery-client__hero-meta">
                 <span className="gallery-client__hero-client">{gallery.clientName}</span>
@@ -1984,60 +1949,88 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
             </div>
           )}
 
-          {selectedPhotos.length > 0 && (
-            <aside
-              className={`gallery-order-bar ${previewIndex !== null ? 'is-in-lightbox' : ''}`}
-              aria-label="Carrito de fotos seleccionadas"
+          {/* Botón persistente de carrito arriba a la derecha + menú desplegable */}
+          <div className="gallery-cart-floating">
+            <button
+              type="button"
+              className={`gallery-cart-fab ${cartSheetOpen ? 'is-open' : ''}`}
+              onClick={() => setCartSheetOpen((open) => !open)}
+              aria-expanded={cartSheetOpen}
+              aria-label={selectedPhotos.length ? `Carrito: ${selectedPhotos.length} fotos seleccionadas` : 'Carrito'}
             >
-              <div
-                className="gallery-order-bar__summary"
-                role="button"
-                tabIndex={0}
-                onClick={() => setCartSheetOpen(true)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    setCartSheetOpen(true)
-                  }
-                }}
-                aria-label="Abrir carrito y ver fotos seleccionadas"
-                title="Abrir fotos del carrito"
-              >
-                <div className="gallery-order-bar__icon-bubble">
-                  <ReiconCart className="gallery-order-bar__cart-icon" />
-                  <span className="gallery-order-bar__badge" key={selectedPhotos.length}>
-                    {selectedPhotos.length}
-                  </span>
-                </div>
-                <div className="gallery-order-bar__meta">
-                  <span className="gallery-order-bar__meta-label">
-                    {selectedPhotos.length} {selectedPhotos.length === 1 ? 'foto seleccionada' : 'fotos seleccionadas'}
-                    <span className="gallery-order-bar__open-indicator"> · Ver fotos ⌃</span>
-                  </span>
-                  <strong>{currency.format(total)}</strong>
-                </div>
-              </div>
-              <a
-                href={orderUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="gallery-order-bar__cta"
-                aria-label="Pedir fotos seleccionadas por WhatsApp"
-              >
-                <WhatsAppLogo className="gallery-order-bar__whatsapp" />
-                <span>Pedir por WhatsApp</span>
-              </a>
-            </aside>
-          )}
+              <ReiconCart className="gallery-cart-fab__icon" />
+              {selectedPhotos.length > 0 && (
+                <span className="gallery-cart-fab__badge">{selectedPhotos.length}</span>
+              )}
+            </button>
 
-          <CartBottomSheet
-            isOpen={cartSheetOpen}
-            onClose={() => setCartSheetOpen(false)}
-            photos={selectedPhotos}
-            total={total}
-            orderUrl={orderUrl}
-            onRemovePhoto={(id) => togglePhoto(id)}
-          />
+            {cartSheetOpen && (
+              <>
+                <div className="gallery-cart-dropdown-backdrop" onClick={() => setCartSheetOpen(false)} aria-hidden="true" />
+                <div className="gallery-cart-dropdown" role="dialog" aria-label="Carrito de fotos seleccionadas">
+                  <header className="gallery-cart-dropdown__header">
+                    <div className="gallery-cart-dropdown__title">
+                      <ReiconCart className="gallery-cart-dropdown__icon" />
+                      <h3>Carrito ({selectedPhotos.length})</h3>
+                    </div>
+                    <button type="button" onClick={() => setCartSheetOpen(false)} aria-label="Cerrar carrito">×</button>
+                  </header>
+
+                  <div className="gallery-cart-dropdown__body">
+                    {selectedPhotos.length === 0 ? (
+                      <p className="gallery-cart-dropdown__empty">Todavía no elegiste fotos. Tocá <strong>＋</strong> en cualquier foto para agregarla.</p>
+                    ) : (
+                      <ul className="gallery-cart-dropdown__list">
+                        {selectedPhotos.map((photo) => (
+                          <li key={photo.id} className="gallery-cart-dropdown__item">
+                            <img src={photo.url} alt="" className="gallery-cart-dropdown__thumb" />
+                            <div className="gallery-cart-dropdown__info">
+                              <span>{cleanPhotoFilename(photo.filename)}</span>
+                              <strong>{photo.priceArs ? currency.format(photo.priceArs) : 'Sin cargo'}</strong>
+                            </div>
+                            <button
+                              type="button"
+                              className="gallery-cart-dropdown__remove"
+                              onClick={() => togglePhoto(photo.id)}
+                              aria-label={`Quitar ${cleanPhotoFilename(photo.filename)}`}
+                              title="Quitar foto"
+                            >
+                              <TrashIcon />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {selectedPhotos.length > 0 && (
+                    <footer className="gallery-cart-dropdown__footer">
+                      <div className="gallery-cart-dropdown__total">
+                        <span>Total ({selectedPhotos.length})</span>
+                        <strong>{currency.format(total)}</strong>
+                      </div>
+                      <a
+                        href={orderUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="gallery-cart-dropdown__cta"
+                      >
+                        <WhatsAppLogo className="gallery-order-bar__whatsapp" />
+                        <span>Pedir por WhatsApp</span>
+                      </a>
+                    </footer>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          {selectionToast && (
+            <div className="gallery-selection-toast" role="status" aria-live="polite">
+              <span className="gallery-selection-toast__dot">✓</span>
+              <span>{selectionToast}</span>
+            </div>
+          )}
         </>
       )}
     </div>
@@ -2260,6 +2253,8 @@ function PublishedEventCard({ gallery, onNavigate }: { gallery: PublishedGallery
       <a
         href={galleryShareUrl(gallery.shareToken)}
         onClick={handleOpen}
+        onMouseEnter={() => prefetchPublishedGallery(gallery.shareToken)}
+        onTouchStart={() => prefetchPublishedGallery(gallery.shareToken)}
         className="public-event-card__link"
         aria-label={`Ver fotos de ${gallery.title}`}
       >

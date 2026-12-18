@@ -89,15 +89,32 @@ export const handler: Schema['getPublicGallery']['functionHandler'] = async (eve
   const fieldName = (event as { fieldName?: string }).fieldName ?? event.info?.fieldName
 
   if (fieldName === 'listPublicGalleries') {
-    const response = await client.models.PhotoGallery.list({
-      filter: { status: { eq: 'published' } },
-      limit: 1000,
-    })
-    if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
+    const [galleriesRes, photosRes] = await Promise.all([
+      client.models.PhotoGallery.list({
+        filter: { status: { eq: 'published' } },
+        limit: 1000,
+      }),
+      client.models.GalleryPhoto.list({
+        limit: 5000,
+      }),
+    ])
+    if (galleriesRes.errors?.length) throw new Error(galleriesRes.errors.map((error) => error.message).join('; '))
+    if (photosRes.errors?.length) throw new Error(photosRes.errors.map((error) => error.message).join('; '))
 
-    return Promise.all(((response.data ?? []) as GalleryRecord[]).map(async (gallery) => {
-      const photos = await photosForGallery(gallery.id)
-      const previews = await Promise.all(photos.slice(0, 4).map(async (photo) => ({
+    const photosByGallery = new Map<string, PhotoRecord[]>()
+    for (const photo of (photosRes.data ?? []) as PhotoRecord[]) {
+      const list = photosByGallery.get(photo.galleryId) ?? []
+      list.push(photo)
+      photosByGallery.set(photo.galleryId, list)
+    }
+
+    return Promise.all(((galleriesRes.data ?? []) as GalleryRecord[]).map(async (gallery) => {
+      const photos = photosByGallery.get(gallery.id) ?? []
+      const coverPhoto = photos.find((p) => p.id === gallery.coverPhotoId)
+      const previewCandidates = coverPhoto
+        ? [coverPhoto, ...photos.filter((p) => p.id !== coverPhoto.id).slice(0, 3)]
+        : photos.slice(0, 4)
+      const previews = await Promise.all(previewCandidates.map(async (photo) => ({
         id: photo.id,
         url: await signedPhotoUrl(photo.storagePath),
       })))
