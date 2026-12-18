@@ -217,23 +217,70 @@ function HomePage({ navigate }: { navigate: Navigate }) {
     navigate(target)
   }
 
+  const heroSlides = [
+    francoPortrait,
+    projects[0]?.images[0],
+    projects[1]?.images[0],
+    projects[2]?.images[0],
+    projects[3]?.images[0],
+  ].filter((src): src is string => Boolean(src))
+
+  const [activeBackdrop, setActiveBackdrop] = useState(0)
+
+  useEffect(() => {
+    if (heroSlides.length <= 1) return
+    const timer = window.setInterval(() => {
+      setActiveBackdrop((prev) => (prev + 1) % heroSlides.length)
+    }, 4500)
+    return () => window.clearInterval(timer)
+  }, [heroSlides.length])
+
   return (
     <div className="route-view home-view">
       <section className="hero" id="home" aria-labelledby="hero-title">
+        <div className="hero-backdrop" aria-hidden="true">
+          {heroSlides.map((src, idx) => (
+            <img
+              key={src}
+              src={src}
+              alt=""
+              className={`hero-backdrop__img ${idx === activeBackdrop ? 'is-active' : ''}`}
+              decoding="async"
+            />
+          ))}
+          <div className="hero-backdrop__overlay" />
+        </div>
+
         <div className="hero-layout">
           <div className="hero-copy">
+            <div className="hero-brand-identity">
+              <img src={francoLogo} alt="Franco Digital" className="hero-brand-identity__logo" />
+              <div className="hero-brand-identity__text">
+                <strong>FRANCO DIGITAL</strong>
+                <span>Diseñador gráfico · Fotógrafo profesional</span>
+              </div>
+            </div>
+
             <h1 id="hero-title">Diseño que <em>se mueve.</em><br />Imágenes que quedan.</h1>
             <p className="hero-intro">Identidad visual, contenido y fotografía para marcas, clubes y proyectos que quieren comunicar con una imagen propia.</p>
             <div className="hero-actions">
-              <a className="text-link" href="/#work" onClick={follow('/#work')}>
-                <span>Explorar proyectos</span><span className="link-arrow" aria-hidden="true">↘</span>
-              </a>
+              <div className="hero-primary-links">
+                <a className="text-link" href="/#work" onClick={follow('/#work')}>
+                  <span>Explorar proyectos</span><span className="link-arrow" aria-hidden="true">↘</span>
+                </a>
+                <a className="text-link text-link--accent" href="/galerias" onClick={follow('/galerias')}>
+                  <span>Galerías de eventos</span><span className="link-arrow" aria-hidden="true">↗</span>
+                </a>
+              </div>
               <div className="hero-socials">
                 <a className="instagram-button" href={instagramUrl} target="_blank" rel="noreferrer" aria-label="Ver Instagram de Franco Digital">
-                  <ReiconInstagram className="instagram-button__icon" /><span>Instagram</span><ReiconArrowUpRight className="instagram-button__arrow" />
+                  <ReiconInstagram className="instagram-button__icon" /><span>@francodigital__</span><ReiconArrowUpRight className="instagram-button__arrow" />
                 </a>
                 <a className="whatsapp-button" href={whatsappUrl} target="_blank" rel="noreferrer" aria-label="Hablar con Franco Digital por WhatsApp">
                   <WhatsAppLogo className="whatsapp-button__icon" /><span>WhatsApp</span><ReiconArrowUpRight className="whatsapp-button__arrow" />
+                </a>
+                <a className="contact-pill-button" href="/#contact" onClick={follow('/#contact')} aria-label="Ir a contacto">
+                  <span>Contacto</span><ReiconArrowUpRight className="instagram-button__arrow" />
                 </a>
               </div>
             </div>

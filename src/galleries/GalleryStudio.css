@@ -2236,7 +2236,7 @@ button.gallery-sidebar__link {
   margin: 0;
 }
 .gallery-client__hero-top {
-  padding: 4.35rem clamp(.75rem, 2.5vw, 1.5rem) .5rem;
+  padding: 6.1rem clamp(.75rem, 2.5vw, 1.5rem) .5rem;
   max-width: 100%;
 }
 .gallery-client__hero-body {
@@ -2253,7 +2253,7 @@ button.gallery-sidebar__link {
 /* ── Carrito Persistente Arriba a la Derecha + Menú Desplegable + Toast 2s ── */
 .gallery-cart-floating {
   position: fixed;
-  top: 4.4rem;
+  top: 6.25rem;
   right: clamp(.75rem, 2.5vw, 1.5rem);
   z-index: 45;
 }
@@ -2503,7 +2503,7 @@ button.gallery-sidebar__link {
     margin-bottom: 0;
   }
   .gallery-client__hero-top {
-    padding: 4.1rem .75rem .4rem;
+    padding: 5.15rem .75rem .4rem;
   }
   .gallery-client__hero-body {
     padding: .5rem .85rem .8rem;
@@ -2516,7 +2516,25 @@ button.gallery-sidebar__link {
     padding-top: .35rem;
   }
   .gallery-cart-floating {
-    top: 4.1rem;
+    top: 5.35rem;
     right: .75rem;
   }
+}
+
+/* ── Fix sticky bar opacity & button stacking inside Admin Config Modal ── */
+.gallery-card__config-panel--modal .gallery-card__config-sticky-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: #121417;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.gallery-photo-manager__cell-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+}
+.gallery-photo-manager__action-btn {
+  width: 100%;
+  white-space: nowrap;
 }
