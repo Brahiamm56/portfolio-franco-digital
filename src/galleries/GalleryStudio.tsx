@@ -1720,10 +1720,21 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
 
   const selectedPhotos = useMemo(() => gallery?.photos.filter((photo) => selected.includes(photo.id)) ?? [], [gallery, selected])
   const total = selectedPhotos.reduce((sum, photo) => sum + photo.priceArs, 0)
-  const message = gallery && selectedPhotos.length
-    ? `Hola Franco, quiero pedir estas fotos de la galería "${gallery.title}": ${selectedPhotos.map((photo) => photo.filename).join(', ')}. Total: ${currency.format(total)}. Link: ${window.location.href}`
-    : ''
-  const orderUrl = `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(message)}`
+  const orderUrl = `https://wa.me/${whatsappPhone}`
+
+  useEffect(() => {
+    if (!cartSheetOpen) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCartSheetOpen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [cartSheetOpen])
 
   const togglePhoto = (id: string) => {
     const adding = !selected.includes(id)
@@ -1941,12 +1952,12 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
             </div>
           )}
 
-          {/* Botón persistente de carrito arriba a la derecha + menú desplegable */}
+          {/* Botón persistente de carrito arriba a la derecha */}
           <div className="gallery-cart-floating">
             <button
               type="button"
               className={`gallery-cart-fab ${cartSheetOpen ? 'is-open' : ''}`}
-              onClick={() => setCartSheetOpen((open) => !open)}
+              onClick={() => setCartSheetOpen(true)}
               aria-expanded={cartSheetOpen}
               aria-label={selectedPhotos.length ? `Carrito: ${selectedPhotos.length} fotos seleccionadas` : 'Carrito'}
             >
@@ -1955,67 +1966,85 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
                 <span className="gallery-cart-fab__badge">{selectedPhotos.length}</span>
               )}
             </button>
+          </div>
 
-            {cartSheetOpen && (
-              <>
-                <div className="gallery-cart-dropdown-backdrop" onClick={() => setCartSheetOpen(false)} aria-hidden="true" />
-                <div className="gallery-cart-dropdown" role="dialog" aria-label="Carrito de fotos seleccionadas">
-                  <header className="gallery-cart-dropdown__header">
-                    <div className="gallery-cart-dropdown__title">
-                      <ReiconCart className="gallery-cart-dropdown__icon" />
-                      <h3>Carrito ({selectedPhotos.length})</h3>
-                    </div>
-                    <button type="button" onClick={() => setCartSheetOpen(false)} aria-label="Cerrar carrito">×</button>
-                  </header>
+          {cartSheetOpen && createPortal(
+            <div className="gallery-bottom-sheet" role="dialog" aria-modal="true" aria-label="Carrito de fotos seleccionadas">
+              <div className="gallery-bottom-sheet__backdrop" onClick={() => setCartSheetOpen(false)} aria-hidden="true" />
+              <div className="gallery-bottom-sheet__panel gallery-bottom-sheet__panel--large">
+                <div
+                  className="gallery-bottom-sheet__handle-bar"
+                  onClick={() => setCartSheetOpen(false)}
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Cerrar panel"
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCartSheetOpen(false) } }}
+                >
+                  <span className="gallery-bottom-sheet__handle" />
+                </div>
 
-                  <div className="gallery-cart-dropdown__body">
-                    {selectedPhotos.length === 0 ? (
-                      <p className="gallery-cart-dropdown__empty">Todavía no elegiste fotos. Tocá <strong>＋</strong> en cualquier foto para agregarla.</p>
-                    ) : (
-                      <ul className="gallery-cart-dropdown__list">
-                        {selectedPhotos.map((photo) => (
-                          <li key={photo.id} className="gallery-cart-dropdown__item">
-                            <img src={photo.url} alt="" className="gallery-cart-dropdown__thumb" />
-                            <div className="gallery-cart-dropdown__info">
-                              <span>{cleanPhotoFilename(photo.filename)}</span>
-                              <strong>{photo.priceArs ? currency.format(photo.priceArs) : 'Sin cargo'}</strong>
-                            </div>
-                            <button
-                              type="button"
-                              className="gallery-cart-dropdown__remove"
-                              onClick={() => togglePhoto(photo.id)}
-                              aria-label={`Quitar ${cleanPhotoFilename(photo.filename)}`}
-                              title="Quitar foto"
-                            >
-                              <TrashIcon />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                <header className="gallery-bottom-sheet__header">
+                  <div className="gallery-bottom-sheet__header-title">
+                    <ReiconCart className="gallery-bottom-sheet__header-icon" />
+                    <h3>Fotos en el carrito</h3>
+                    <span className="gallery-bottom-sheet__count">{selectedPhotos.length}</span>
                   </div>
+                  <button type="button" className="gallery-bottom-sheet__close" onClick={() => setCartSheetOpen(false)} aria-label="Cerrar carrito">✕</button>
+                </header>
 
-                  {selectedPhotos.length > 0 && (
-                    <footer className="gallery-cart-dropdown__footer">
-                      <div className="gallery-cart-dropdown__total">
-                        <span>Total ({selectedPhotos.length})</span>
-                        <strong>{currency.format(total)}</strong>
-                      </div>
-                      <a
-                        href={orderUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="gallery-cart-dropdown__cta"
-                      >
-                        <WhatsAppLogo className="gallery-order-bar__whatsapp" />
-                        <span>Pedir por WhatsApp</span>
-                      </a>
-                    </footer>
+                <div className="gallery-bottom-sheet__body">
+                  {selectedPhotos.length === 0 ? (
+                    <div className="gallery-bottom-sheet__empty">
+                      <p>Todavía no elegiste fotos. Tocá <strong>＋</strong> en cualquier foto para agregarla.</p>
+                      <button type="button" className="gallery-button gallery-button--small" onClick={() => setCartSheetOpen(false)}>
+                        Volver a la galería
+                      </button>
+                    </div>
+                  ) : (
+                    <ul className="gallery-bottom-sheet__list gallery-bottom-sheet__list--large">
+                      {selectedPhotos.map((photo) => (
+                        <li key={photo.id} className="gallery-bottom-sheet__item gallery-bottom-sheet__item--large">
+                          <img src={photo.url} alt={cleanPhotoFilename(photo.filename)} className="gallery-bottom-sheet__thumb gallery-bottom-sheet__thumb--large" />
+                          <div className="gallery-bottom-sheet__item-info">
+                            <span className="gallery-bottom-sheet__item-name" title={photo.filename}>{cleanPhotoFilename(photo.filename)}</span>
+                            <span className="gallery-bottom-sheet__item-price">{photo.priceArs ? currency.format(photo.priceArs) : 'Sin cargo'}</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="gallery-bottom-sheet__remove gallery-bottom-sheet__remove--floating"
+                            onClick={() => togglePhoto(photo.id)}
+                            aria-label={`Quitar ${cleanPhotoFilename(photo.filename)}`}
+                            title="Quitar foto"
+                          >
+                            <TrashIcon />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
-              </>
-            )}
-          </div>
+
+                {selectedPhotos.length > 0 && (
+                  <footer className="gallery-bottom-sheet__footer">
+                    <div className="gallery-bottom-sheet__subtotal">
+                      <span>Total ({selectedPhotos.length} {selectedPhotos.length === 1 ? 'foto' : 'fotos'})</span>
+                      <strong>{currency.format(total)}</strong>
+                    </div>
+                    <a
+                      href={orderUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="gallery-bottom-sheet__cta"
+                    >
+                      <WhatsAppLogo className="gallery-bottom-sheet__whatsapp-icon" />
+                      <span>Pedir por WhatsApp</span>
+                    </a>
+                  </footer>
+                )}
+              </div>
+            </div>,
+            document.body,
+          )}
 
           {selectionToast && createPortal(
             <div className="gallery-selection-toast" role="status" aria-live="polite">

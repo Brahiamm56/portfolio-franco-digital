@@ -2583,3 +2583,47 @@ button.gallery-sidebar__link {
     gap: .6rem;
   }
 }
+
+
+/* ── Bottom Sheet amplio para carrito de evento con fotos grandes ── */
+.gallery-bottom-sheet__panel--large {
+  width: min(860px, 100%);
+  height: min(82vh, 760px);
+  max-height: 86vh;
+}
+.gallery-bottom-sheet__list--large {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: .85rem;
+}
+.gallery-bottom-sheet__item--large {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .5rem;
+  padding: .5rem;
+}
+.gallery-bottom-sheet__thumb--large {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+}
+.gallery-bottom-sheet__remove--floating {
+  position: absolute;
+  top: .85rem;
+  right: .85rem;
+  background: rgba(12, 14, 16, .82);
+  border-color: rgba(255, 255, 255, .24);
+  backdrop-filter: blur(6px);
+}
+@media (max-width: 600px) {
+  .gallery-bottom-sheet__panel--large {
+    height: min(84vh, 700px);
+    max-height: 88vh;
+  }
+  .gallery-bottom-sheet__list--large {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem;
+  }
+}
