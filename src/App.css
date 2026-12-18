@@ -1161,31 +1161,6 @@ h2 em {
     gap: 0.8rem;
     min-width: 126px;
   }
-
-  .hero-layout {
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-    gap: clamp(1.25rem, 3vw, 2rem);
-  }
-
-  .hero h1 {
-    font-size: clamp(2.5rem, 4.5vw, 3.5rem);
-    line-height: 0.92;
-    letter-spacing: -0.07em;
-  }
-
-  .hero-intro {
-    font-size: 0.86rem;
-  }
-
-  .hero-actions {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 1rem;
-  }
-
-  .hero-carousel-wrap {
-    height: clamp(500px, 62vh, 590px);
-  }
 }
 
 @media (max-width: 760px) {
@@ -1277,12 +1252,6 @@ h2 em {
     height: 1.15rem;
   }
 
-  .hero {
-    min-height: 0;
-    padding-top: 0.75rem;
-    padding-bottom: 0;
-  }
-
   .hero-meta,
   .section-heading,
   .section-heading--about {
@@ -1291,23 +1260,6 @@ h2 em {
   }
 
   .hero-meta span:last-child { align-self: flex-end; }
-
-  .hero-layout {
-    grid-template-columns: 1fr;
-    gap: 1.25rem;
-    min-height: 0;
-    margin-top: 1rem;
-  }
-
-  .hero-copy { padding-top: 0; }
-
-  .hero h1 {
-    margin-bottom: 1.25rem;
-    font-size: clamp(1.9rem, 8.8vw, 2.75rem);
-    line-height: 0.92;
-    letter-spacing: -0.07em;
-    overflow-wrap: break-word;
-  }
 
   .section-note { align-self: flex-start; }
 
@@ -2400,13 +2352,31 @@ a:focus-visible {
 
 
 
-/* ── Home Hero Backdrop, Brand Identity & Integrated Showcase ── */
+/* ── Home Hero Backdrop, Editorial Copy & Event Cover Carousel ── */
+.hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  min-height: 0;
+  padding-top: clamp(2rem, 4.2vw, 3.3rem);
+  padding-bottom: clamp(1.8rem, 3.2vw, 2.7rem);
+  overflow: hidden;
+  background: #08090b;
+  isolation: isolate;
+}
 .hero-backdrop {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  left: auto;
+  width: min(58vw, 760px);
+  height: clamp(320px, 52vh, 450px);
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  mask-image: radial-gradient(ellipse 80% 82% at 58% 42%, #000 32%, transparent 94%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 82% at 58% 42%, #000 32%, transparent 94%);
 }
 .hero-backdrop__img {
   position: absolute;
@@ -2416,131 +2386,95 @@ a:focus-visible {
   object-fit: cover;
   object-position: center 14%;
   opacity: 0;
-  transform: scale(1.06);
-  filter: saturate(0.85) brightness(0.42);
-  transition: opacity 1.2s ease, transform 5s ease;
+  transform: scale(1.01);
+  filter: saturate(0.92) brightness(0.68);
+  transition: opacity 0.9s ease, transform 4s ease;
 }
 .hero-backdrop__img.is-active {
   opacity: 1;
-  transform: scale(1.01);
+  transform: scale(1);
 }
 .hero-backdrop__overlay {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 22% 35%, rgba(245, 13, 42, 0.14), transparent 52%),
-    linear-gradient(180deg, rgba(8, 9, 11, 0.45) 0%, rgba(8, 9, 11, 0.68) 55%, #08090b 100%);
+    radial-gradient(circle at 60% 30%, rgba(245, 13, 42, 0.14), transparent 52%),
+    linear-gradient(90deg, #08090b 0%, rgba(8, 9, 11, 0.52) 28%, rgba(8, 9, 11, 0.18) 65%, rgba(8, 9, 11, 0.72) 100%),
+    linear-gradient(180deg, rgba(8, 9, 11, 0.25) 0%, rgba(8, 9, 11, 0.16) 44%, #08090b 100%);
 }
-.hero-layout {
+.hero-inner {
   position: relative;
   z-index: 2;
-}
-.hero-brand-identity {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.85rem;
-  margin-bottom: 1.25rem;
-}
-.hero-brand-identity__logo {
-  width: 52px;
-  height: 52px;
-  object-fit: contain;
-  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.92)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.95));
-}
-.hero-brand-identity__text {
   display: flex;
   flex-direction: column;
-  gap: 0.12rem;
+  gap: clamp(1.75rem, 3vw, 2.5rem);
+  width: min(100%, 1240px);
+  margin-inline: auto;
 }
-.hero-brand-identity__text strong {
-  font-family: var(--display);
-  font-size: 1.05rem;
-  letter-spacing: 0.06em;
-  color: #ffffff;
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  max-width: 560px;
+  padding-top: 0;
 }
-.hero-brand-identity__text span {
-  font-family: var(--ui);
-  font-size: 0.66rem;
-  letter-spacing: 0.08em;
+.hero h1 {
+  width: 100%;
+  max-width: 100%;
+  margin: 0 0 0.7rem;
+  font-family: 'Syne', var(--display), sans-serif;
+  font-size: clamp(1.75rem, 3.2vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
   text-transform: uppercase;
-  color: rgba(244, 243, 239, 0.7);
+  color: #ffffff;
+  text-wrap: balance;
+}
+.hero h1 em {
+  color: rgba(244, 243, 239, 0.68);
+  font-style: normal;
+}
+.hero-intro {
+  max-width: 440px;
+  margin: 0 0 1.15rem;
+  color: rgba(244, 243, 239, 0.78);
+  font-size: clamp(0.88rem, 1.05vw, 0.96rem);
+  line-height: 1.5;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 0.9rem;
 }
 .hero-primary-links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 1.15rem 1.75rem;
-}
-.text-link--accent {
-  color: #ffffff;
-  border-bottom-color: var(--accent);
-}
-.contact-pill-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: 40px;
-  padding: 0 0.95rem;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.06);
-  color: #f4f3ef;
-  font-family: var(--ui);
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  text-decoration: none;
-  transition: border-color 180ms ease, background 180ms ease, transform 180ms ease;
-}
-.contact-pill-button:hover {
-  border-color: rgba(255, 255, 255, 0.45);
-  background: rgba(255, 255, 255, 0.12);
-  transform: translateY(-1px);
-}
-.hero-carousel-wrap {
-  position: relative;
-  mask-image: radial-gradient(ellipse 92% 92% at 50% 50%, #000 72%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 92% 92% at 50% 50%, #000 72%, transparent 100%);
-}
-
-
-/* ── Refined Mobile & Desktop Home Hero, Compact Menu & Floating Bottom Taskbar ── */
-.hero-pill {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  margin-bottom: 1rem;
-  padding: 0.42rem 0.9rem;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(14, 16, 19, 0.65);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  color: rgba(244, 243, 239, 0.88);
-  font-family: var(--ui);
-  font-size: 0.62rem;
-  font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  gap: 0.55rem;
 }
 .hero-cta-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.55rem;
-  min-height: 44px;
-  padding: 0 1.2rem;
+  gap: 0.45rem;
+  min-height: 36px;
+  padding: 0 0.95rem;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.2);
   background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: #ffffff;
   font-family: var(--ui);
-  font-size: 0.72rem;
+  font-size: 0.64rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.045em;
   text-transform: uppercase;
   text-decoration: none;
+  white-space: nowrap;
   transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
 }
 .hero-cta-btn:hover {
@@ -2551,11 +2485,59 @@ a:focus-visible {
 .hero-cta-btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  box-shadow: 0 8px 24px rgba(245, 13, 42, 0.35);
+  box-shadow: 0 6px 20px rgba(245, 13, 42, 0.32);
 }
 .hero-cta-btn--primary:hover {
   background: #ff213c;
   border-color: #ff213c;
+}
+.hero-socials {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.hero-social-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 34px;
+  padding: 0 0.78rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(14, 16, 20, 0.58);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(244, 243, 239, 0.86);
+  font-family: var(--ui);
+  font-size: 0.61rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 180ms ease, background 180ms ease, color 180ms ease, transform 180ms ease;
+}
+.hero-social-link:hover {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+.hero-social-link__icon {
+  width: 0.92rem;
+  height: 0.92rem;
+  flex: 0 0 auto;
+}
+.hero-social-link--whatsapp {
+  border-color: rgba(37, 211, 102, 0.34);
+  background: rgba(37, 211, 102, 0.07);
+}
+.hero-social-link--whatsapp .hero-social-link__icon {
+  color: #25d366;
+}
+.hero-social-link--whatsapp:hover {
+  border-color: rgba(37, 211, 102, 0.62);
+  background: rgba(37, 211, 102, 0.14);
 }
 
 /* Compact Hamburger Menu Typography */
@@ -2568,6 +2550,15 @@ a:focus-visible {
 }
 .menu-navigation__arrow {
   padding: 26%;
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .hero-backdrop {
+    width: min(64vw, 600px);
+    height: clamp(280px, 46vh, 380px);
+  }
+  .hero h1 {
+    font-size: clamp(1.65rem, 3.6vw, 2.35rem);
+  }
 }
 @media (max-width: 760px) {
   .menu-overlay {
@@ -2582,80 +2573,81 @@ a:focus-visible {
     letter-spacing: -0.015em;
   }
   .hero {
-    min-height: calc(100svh - 76px);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding: 1.5rem 1.15rem 1.75rem;
+    min-height: 0;
+    display: block;
+    padding: 1.15rem 1.15rem 1.65rem;
+  }
+  .hero-backdrop {
+    left: 0;
+    right: 0;
+    width: 100%;
+    height: 250px;
+    mask-image: linear-gradient(180deg, #000 35%, transparent 100%);
+    -webkit-mask-image: linear-gradient(180deg, #000 35%, transparent 100%);
   }
   .hero-backdrop__img {
-    object-position: center 20%;
+    object-position: center 14%;
     transform: scale(1);
-    filter: saturate(0.92) brightness(0.46);
+    filter: saturate(0.92) brightness(0.56);
   }
   .hero-backdrop__img.is-active {
     transform: scale(1);
   }
-  .hero-layout {
-    gap: 1.5rem;
-    margin-top: 0;
+  .hero-backdrop__overlay {
+    background:
+      radial-gradient(circle at 50% 24%, rgba(245, 13, 42, 0.12), transparent 55%),
+      linear-gradient(180deg, rgba(8, 9, 11, 0.28) 0%, rgba(8, 9, 11, 0.65) 58%, #08090b 100%);
+  }
+  .hero-inner {
+    gap: 1.4rem;
+    margin-top: 0.85rem;
   }
   .hero-copy {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.25rem;
+    max-width: 100%;
+    gap: 0.1rem;
   }
-  .hero-pill {
+  .hero h1 {
     margin-bottom: 0.5rem;
-    font-size: 0.58rem;
-    padding: 0.36rem 0.78rem;
+    font-size: clamp(1.42rem, 6.2vw, 1.9rem);
+    line-height: 1.02;
+    letter-spacing: -0.04em;
   }
   .hero-intro {
-    font-size: 0.92rem;
-    line-height: 1.55;
-    margin-bottom: 1.1rem;
-    color: rgba(244, 243, 239, 0.88);
+    font-size: 0.83rem;
+    line-height: 1.48;
+    margin-bottom: 0.9rem;
+    color: rgba(244, 243, 239, 0.82);
   }
   .hero-actions {
     width: 100%;
-    gap: 0.9rem;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.55rem;
   }
   .hero-primary-links {
     width: 100%;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.65rem;
+    gap: 0.55rem;
   }
   .hero-cta-btn {
     width: 100%;
-    min-height: 44px;
-    padding: 0 0.75rem;
-    font-size: 0.66rem;
+    min-height: 37px;
+    padding: 0 0.65rem;
+    font-size: 0.61rem;
   }
   .hero-socials {
     width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    display: flex;
+    align-items: center;
     gap: 0.55rem;
   }
-  .hero-socials .contact-pill-button {
-    grid-column: 1 / -1;
-  }
-  .hero-socials .instagram-button,
-  .hero-socials .whatsapp-button,
-  .hero-socials .contact-pill-button {
+  .hero-social-link {
+    flex: 1;
     justify-content: center;
-    min-height: 40px;
-    font-size: 0.66rem;
-    padding-inline: 0.75rem;
-  }
-  .hero-carousel-wrap {
-    width: calc(100% + 2.3rem);
-    height: 310px;
-    margin-top: 0.25rem;
-    margin-left: -1.15rem;
-    margin-bottom: 0;
+    min-height: 34px;
+    font-size: 0.59rem;
+    padding: 0 0.55rem;
   }
 }
 

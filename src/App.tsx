@@ -4,7 +4,7 @@ import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import francoLogo from './assets/franco-digital-logo.png'
 import francoPortrait from './assets/franco-acuna-portrait.jpg'
-import FlexCarousel from './components/FlexCarousel'
+import HeroEventCarousel from './components/HeroEventCarousel'
 import { projects, type Project } from './projects'
 import './App.css'
 
@@ -218,101 +218,51 @@ function HomePage({ navigate }: { navigate: Navigate }) {
     navigate(target)
   }
 
-  const heroSlides = [
-    francoPortrait,
-    projects[0]?.images[0],
-    projects[1]?.images[0],
-    projects[2]?.images[0],
-    projects[3]?.images[0],
-  ].filter((src): src is string => Boolean(src))
-
-  const [activeBackdrop, setActiveBackdrop] = useState(0)
-
-  useEffect(() => {
-    if (heroSlides.length <= 1) return
-    const timer = window.setInterval(() => {
-      setActiveBackdrop((prev) => (prev + 1) % heroSlides.length)
-    }, 4500)
-    return () => window.clearInterval(timer)
-  }, [heroSlides.length])
-
   return (
     <div className="route-view home-view">
       <section className="hero" id="home" aria-labelledby="hero-title">
         <div className="hero-backdrop" aria-hidden="true">
-          {heroSlides.map((src, idx) => (
-            <img
-              key={src}
-              src={src}
-              alt=""
-              className={`hero-backdrop__img ${idx === activeBackdrop ? 'is-active' : ''}`}
-              decoding="async"
-            />
-          ))}
+          <img
+            src={francoPortrait}
+            alt=""
+            className="hero-backdrop__img is-active"
+            decoding="async"
+          />
           <div className="hero-backdrop__overlay" />
         </div>
 
-        <div className="hero-layout">
+        <div className="hero-inner">
           <div className="hero-copy">
-            <span className="hero-pill">Fotografía deportiva · Diseño visual · Eventos</span>
-            <p className="hero-intro">Cobertura de eventos, identidad visual y contenido para marcas, clubes y proyectos con presencia propia.</p>
+            <h1 id="hero-title">
+              Fotografía &amp; diseño<br />
+              <em>con presencia propia.</em>
+            </h1>
+            <p className="hero-intro">
+              Cobertura de eventos, identidad visual y contenido para marcas y clubes.
+            </p>
             <div className="hero-actions">
               <div className="hero-primary-links">
                 <a className="hero-cta-btn hero-cta-btn--primary" href="/galerias" onClick={follow('/galerias')}>
                   <span>Ver galerías</span><span className="link-arrow" aria-hidden="true">↗</span>
                 </a>
                 <a className="hero-cta-btn" href="/#work" onClick={follow('/#work')}>
-                  <span>Explorar proyectos</span><span className="link-arrow" aria-hidden="true">↘</span>
+                  <span>Proyectos</span><span className="link-arrow" aria-hidden="true">↘</span>
                 </a>
               </div>
               <div className="hero-socials">
-                <a className="instagram-button" href={instagramUrl} target="_blank" rel="noreferrer" aria-label="Ver Instagram de Franco Digital">
-                  <ReiconInstagram className="instagram-button__icon" /><span>@francodigital__</span><ReiconArrowUpRight className="instagram-button__arrow" />
+                <a className="hero-social-link" href={instagramUrl} target="_blank" rel="noreferrer" aria-label="Ver Instagram de Franco Digital">
+                  <ReiconInstagram className="hero-social-link__icon" />
+                  <span>@francodigital__</span>
                 </a>
-                <a className="whatsapp-button" href={whatsappUrl} target="_blank" rel="noreferrer" aria-label="Hablar con Franco Digital por WhatsApp">
-                  <WhatsAppLogo className="whatsapp-button__icon" /><span>WhatsApp</span><ReiconArrowUpRight className="whatsapp-button__arrow" />
-                </a>
-                <a className="contact-pill-button" href="/#contact" onClick={follow('/#contact')} aria-label="Ir a contacto">
-                  <span>Contacto</span><ReiconArrowUpRight className="instagram-button__arrow" />
+                <a className="hero-social-link hero-social-link--whatsapp" href={whatsappUrl} target="_blank" rel="noreferrer" aria-label="Hablar con Franco Digital por WhatsApp">
+                  <WhatsAppLogo className="hero-social-link__icon" />
+                  <span>WhatsApp</span>
                 </a>
               </div>
             </div>
           </div>
 
-          <div className="hero-carousel-wrap">
-            <FlexCarousel
-              items={projects.map((project) => ({
-                src: project.images[0],
-                alt: `${project.title}, portada del proyecto`,
-                title: project.title,
-                subtitle: project.category,
-              }))}
-              preset="liquid"
-              intro="rise"
-              cardHeight={0.46}
-              gap={14}
-              squeeze={0.2}
-              focusOnClick
-              captions
-              fit="natural"
-              radius={4}
-              lensWidth={0.74}
-              lensHeight={1.18}
-              tilt={62}
-              roundness={1}
-              bend={0.34}
-              reach={0.38}
-              curl="twist"
-              dispersion={0.45}
-              liquid={0.08}
-              followCursor={false}
-              autoplay
-              interval={3.2}
-              captureWheel
-              onSelect={(index) => navigate(`/proyectos/${projects[index].slug}`)}
-            />
-            <span className="project-carousel-hint" aria-hidden="true">Scroll / arrastrá para recorrer</span>
-          </div>
+          <HeroEventCarousel onNavigate={navigate} />
         </div>
       </section>
 
@@ -548,10 +498,9 @@ function App() {
       }
 
       if (pathname === '/') {
-        gsap.from('.hero-meta > *', { y: 14, autoAlpha: 0, stagger: 0.055, duration: 0.42, delay: 0.08, ease: 'power3.out' })
-        gsap.from('.hero h1', { y: 52, autoAlpha: 0, duration: 0.64, delay: 0.16, ease: 'power3.out' })
-        gsap.from('.hero-intro, .hero-actions', { y: 22, autoAlpha: 0, stagger: 0.08, duration: 0.5, delay: 0.28, ease: 'power3.out' })
-        gsap.to('.hero-copy', { yPercent: -7, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: 1 } })
+        gsap.from('.hero h1', { y: 28, autoAlpha: 0, duration: 0.52, delay: 0.08, ease: 'power3.out', clearProps: 'transform,opacity' })
+        gsap.from('.hero-intro, .hero-actions', { y: 16, autoAlpha: 0, stagger: 0.07, duration: 0.44, delay: 0.16, ease: 'power3.out', clearProps: 'transform,opacity' })
+        gsap.from('.hero-events-showcase', { y: 20, autoAlpha: 0, duration: 0.5, delay: 0.24, ease: 'power3.out', clearProps: 'transform,opacity' })
       } else {
         gsap.from('.project-hero > *', { y: 28, autoAlpha: 0, stagger: 0.06, duration: 0.52, ease: 'power3.out' })
       }
