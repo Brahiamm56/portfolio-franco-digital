@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node -e \"const fs=require('fs');for(const d of ['dist/admin','dist/galerias']){fs.mkdirSync(d,{recursive:true});fs.copyFileSync('dist/index.html',d+'/index.html')}\"",
     "lint": "oxlint",
     "optimize:images": "node scripts/optimize-images.mjs",
     "preview": "vite preview",

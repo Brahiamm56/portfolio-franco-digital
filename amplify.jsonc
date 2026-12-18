@@ -1,0 +1,9 @@
+{
+  "name": "portfolio-franco-digital",
+  "routes": {
+    "/^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|png|mov|webm|webmanifest|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/": {
+      "status": 200,
+      "to": "/index.html"
+    }
+  }
+}
