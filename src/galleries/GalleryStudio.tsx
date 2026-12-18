@@ -594,9 +594,10 @@ function GalleryCard({
         )}
       </div>
 
-      {/* ── Panel de configuración ── */}
+      {/* ── Panel de configuración (Modal) ── */}
       {configOpen && totalPhotos > 0 && (
-        <div className="gallery-card__config-panel">
+        <div className="gallery-modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setConfigOpen(false) }}>
+        <div className="gallery-card__config-panel gallery-card__config-panel--modal">
           {/* Header sticky del panel con botón guardar */}
           <div className="gallery-card__config-sticky-bar">
             <div className="gallery-card__config-title">
@@ -720,6 +721,7 @@ function GalleryCard({
             onToggleDownload={onToggleDownload}
           />
         </div>
+        </div>
       )}
     </article>
   )
@@ -728,6 +730,10 @@ function GalleryCard({
 function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
   const { galleries, setGalleries, loading, error, refresh, setError } = useAdminGalleries()
   const [showCreate, setShowCreate] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft'>('all')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<PhotoGallery | null>(null)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [title, setTitle] = useState('')
@@ -964,9 +970,14 @@ function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
     }
   }
 
-  const removeGallery = async (gallery: PhotoGallery) => {
-    const confirmed = window.confirm(`¿Eliminar por completo “${gallery.title}”? Se borrarán la galería, sus fotos y el link compartido. Esta acción no se puede deshacer.`)
-    if (!confirmed) return
+  const removeGallery = (gallery: PhotoGallery) => {
+    setConfirmDeleteTarget(gallery)
+  }
+
+  const confirmRemoveGallery = async () => {
+    const gallery = confirmDeleteTarget
+    if (!gallery) return
+    setConfirmDeleteTarget(null)
     setBusy(true)
     setError('')
     setNotice('')
@@ -985,30 +996,86 @@ function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
     }
   }
 
+  const publishedCount = useMemo(() => galleries.filter((g) => g.status === 'published').length, [galleries])
+  const draftCount = galleries.length - publishedCount
+  const filteredGalleries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return galleries.filter((g) => {
+      if (statusFilter !== 'all' && g.status !== statusFilter) return false
+      if (!q) return true
+      return g.title.toLowerCase().includes(q) || g.clientName.toLowerCase().includes(q)
+    })
+  }, [galleries, statusFilter, searchQuery])
+
   return (
     <div className="gallery-admin">
-      <aside className="gallery-sidebar">
-        <GalleryBrand />
+      <aside className={`gallery-sidebar ${mobileMenuOpen ? 'is-open' : ''}`}>
+        <div className="gallery-sidebar__top">
+          <GalleryBrand />
+          <button type="button" className="gallery-sidebar__close" onClick={() => setMobileMenuOpen(false)} aria-label="Cerrar menú">×</button>
+        </div>
         <div className="gallery-sidebar__rule" />
-        <p className="gallery-sidebar__label">GESTIÓN</p>
-        <a className="gallery-sidebar__link is-current" href="#galerias"><span>▦</span> Galerías <i>{galleries.length.toString().padStart(2, '0')}</i></a>
-        <a className="gallery-sidebar__link" href="/">↗ <span>Ver sitio</span></a>
-        <div className="gallery-sidebar__bottom"><span className="gallery-avatar">FA</span><span><strong>Franco Acuña</strong><small>Fotógrafo</small></span>{isAwsConfigured && <button type="button" onClick={onSignOut} aria-label="Cerrar sesión">↗</button>}</div>
+        <p className="gallery-sidebar__label">ARCHIVO</p>
+        <button type="button" className={`gallery-sidebar__link ${statusFilter === 'all' ? 'is-current' : ''}`} onClick={() => { setStatusFilter('all'); setMobileMenuOpen(false) }}><span>▦</span> Todas <i>{galleries.length.toString().padStart(2, '0')}</i></button>
+        <button type="button" className={`gallery-sidebar__link ${statusFilter === 'published' ? 'is-current' : ''}`} onClick={() => { setStatusFilter('published'); setMobileMenuOpen(false) }}><span>●</span> Publicadas <i>{publishedCount.toString().padStart(2, '0')}</i></button>
+        <button type="button" className={`gallery-sidebar__link ${statusFilter === 'draft' ? 'is-current' : ''}`} onClick={() => { setStatusFilter('draft'); setMobileMenuOpen(false) }}><span>◌</span> Borradores <i>{draftCount.toString().padStart(2, '0')}</i></button>
+
+        <p className="gallery-sidebar__label gallery-sidebar__label--spaced">ACCESOS</p>
+        <button type="button" className="gallery-sidebar__link" onClick={() => { setShowCreate(true); setMobileMenuOpen(false) }}><span>＋</span> Nueva galería</button>
+        <a className="gallery-sidebar__link" href="/galerias" target="_blank" rel="noreferrer">↗ <span>Galerías públicas</span></a>
+        <a className="gallery-sidebar__link" href="/">↗ <span>Ver portfolio</span></a>
+        <div className="gallery-sidebar__bottom"><span className="gallery-avatar">FA</span><span><strong>Franco Acuña</strong><small>Fotógrafo</small></span>{isAwsConfigured && <button type="button" onClick={onSignOut} aria-label="Cerrar sesión" title="Cerrar sesión">↗</button>}</div>
       </aside>
 
       <main className="gallery-main" id="galerias">
-        <header className="gallery-topbar"><div><span>ARCHIVO / GALERÍAS</span><strong>Panel de fotografía</strong></div><span className={`gallery-mode ${usingDemoGalleryStore ? 'is-demo' : ''}`}><i />{usingDemoGalleryStore ? 'DEMO LOCAL' : 'EN LÍNEA'}</span></header>
+        <header className="gallery-topbar">
+          <div className="gallery-topbar__left">
+            <button type="button" className="gallery-menu-toggle" onClick={() => setMobileMenuOpen(true)} aria-label="Abrir menú">☰</button>
+            <div><span>ARCHIVO / GALERÍAS</span><strong>Panel de fotografía</strong></div>
+          </div>
+          <span className={`gallery-mode ${usingDemoGalleryStore ? 'is-demo' : ''}`}><i />{usingDemoGalleryStore ? 'DEMO LOCAL' : 'EN LÍNEA'}</span>
+        </header>
         <div className="gallery-content">
           {usingDemoGalleryStore && <div className="gallery-demo-banner"><span>i</span><p><strong>Estás en modo demo.</strong> Los datos se guardan en este navegador. Para compartir galerías entre dispositivos, generá la configuración de AWS.</p></div>}
-          <section className="gallery-welcome"><h1>Espacio de trabajo</h1><button type="button" className="gallery-button gallery-button--primary" onClick={() => setShowCreate(true)}>Nueva galería <span>＋</span></button></section>
+          <section className="gallery-welcome">
+            <div>
+              <h1>Espacio de trabajo</h1>
+              <p className="gallery-welcome__sub">{galleries.length} {galleries.length === 1 ? 'evento' : 'eventos'} · {publishedCount} {publishedCount === 1 ? 'publicada' : 'publicadas'}</p>
+            </div>
+            <button type="button" className="gallery-button gallery-button--primary" onClick={() => setShowCreate(true)}>Nueva galería <span>＋</span></button>
+          </section>
+
+          {galleries.length > 0 && (
+            <div className="gallery-toolbar">
+              <div className="gallery-filter-pills" role="tablist" aria-label="Filtrar por estado">
+                <button type="button" role="tab" aria-selected={statusFilter === 'all'} className={`gallery-filter-pill ${statusFilter === 'all' ? 'is-active' : ''}`} onClick={() => setStatusFilter('all')}>Todas ({galleries.length})</button>
+                <button type="button" role="tab" aria-selected={statusFilter === 'published'} className={`gallery-filter-pill ${statusFilter === 'published' ? 'is-active' : ''}`} onClick={() => setStatusFilter('published')}>Publicadas ({publishedCount})</button>
+                <button type="button" role="tab" aria-selected={statusFilter === 'draft'} className={`gallery-filter-pill ${statusFilter === 'draft' ? 'is-active' : ''}`} onClick={() => setStatusFilter('draft')}>Borradores ({draftCount})</button>
+              </div>
+              <div className="gallery-search-box">
+                <span aria-hidden="true">🔍</span>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar evento o cliente…"
+                  aria-label="Buscar evento o cliente"
+                />
+                {searchQuery && <button type="button" onClick={() => setSearchQuery('')} aria-label="Limpiar búsqueda">×</button>}
+              </div>
+            </div>
+          )}
+
           {notice && <div className="gallery-notice" role="status"><span>✓</span>{notice}<button type="button" onClick={() => setNotice('')} aria-label="Cerrar">×</button></div>}
           {error && <div className="gallery-error" role="alert">{error}<button type="button" onClick={() => setError('')} aria-label="Cerrar">×</button></div>}
 
           {loading ? <div className="gallery-empty"><span className="gallery-spinner" /><p>Cargando tus galerías…</p></div> : galleries.length === 0 ? (
             <div className="gallery-empty"><PhotoMark /><h3>El archivo empieza acá.</h3><p>Creá tu primera galería para organizar las fotos de un cliente.</p><button className="gallery-button gallery-button--outline" type="button" onClick={() => setShowCreate(true)}>Crear primera galería <span>＋</span></button></div>
+          ) : filteredGalleries.length === 0 ? (
+            <div className="gallery-empty"><PhotoMark /><h3>Sin resultados</h3><p>No encontramos galerías que coincidan con el filtro actual.</p><button className="gallery-button gallery-button--outline" type="button" onClick={() => { setStatusFilter('all'); setSearchQuery('') }}>Ver todas</button></div>
           ) : (
             <div className="gallery-card-list">
-              {galleries.map((gallery, index) => {
+              {filteredGalleries.map((gallery, index) => {
                 const coverUrl = gallery.coverPhotoUrl || gallery.photos[0]?.url
                 const watermarkedCount = gallery.photos.filter((p) => p.hasWatermark !== false).length
                 const downloadCount = gallery.photos.filter((p) => p.allowDownload === true).length
@@ -1047,9 +1114,44 @@ function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
         </div>
       </main>
 
+      {confirmDeleteTarget && (
+        <div className="gallery-modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setConfirmDeleteTarget(null) }}>
+          <section className="gallery-modal gallery-modal--compact" role="dialog" aria-modal="true" aria-labelledby="confirm-delete-title">
+            <header>
+              <div>
+                <p className="gallery-overline">ELIMINAR GALERÍA</p>
+                <h2 id="confirm-delete-title">¿Eliminar “{confirmDeleteTarget.title}”?</h2>
+              </div>
+              <button type="button" onClick={() => setConfirmDeleteTarget(null)} aria-label="Cerrar">×</button>
+            </header>
+            <p className="gallery-confirm-text">Se borrarán la galería, sus {confirmDeleteTarget.photos.length} fotos y el link compartido. Esta acción no se puede deshacer.</p>
+            <div className="gallery-modal__actions">
+              <button type="button" className="gallery-button gallery-button--quiet" onClick={() => setConfirmDeleteTarget(null)}>Cancelar</button>
+              <button type="button" className="gallery-button gallery-button--danger" disabled={busy} onClick={() => void confirmRemoveGallery()}>Sí, eliminar</button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {showCreate && <div className="gallery-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeCreate() }}><section className="gallery-modal" role="dialog" aria-modal="true" aria-labelledby="new-gallery-title"><header><div><p className="gallery-overline">NUEVA SERIE</p><h2 id="new-gallery-title">Crear galería</h2></div><button type="button" onClick={closeCreate} aria-label="Cerrar">×</button></header><form onSubmit={submitCreate}>
         <label>Nombre de la galería<input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ej. Final del torneo apertura" required maxLength={120} /></label>
-        <div className="gallery-form-row"><label>Cliente / equipo<input value={clientName} onChange={(event) => setClientName(event.target.value)} placeholder="Ej. Club Hércules" required maxLength={120} /></label><label>Fecha del evento<input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} /></label></div>
+        <div className="gallery-form-row">
+          <label>Cliente / equipo<input value={clientName} onChange={(event) => setClientName(event.target.value)} placeholder="Ej. Club Hércules" required maxLength={120} /></label>
+          <div className="gallery-date-field">
+            <label>
+              Fecha del evento
+              <div className="gallery-date-input-wrap" onClick={(e) => { const inp = e.currentTarget.querySelector('input'); inp?.showPicker?.() }}>
+                <input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} />
+                <span className="gallery-date-icon" aria-hidden="true">📅</span>
+              </div>
+            </label>
+            <div className="gallery-date-quick">
+              <button type="button" onClick={() => setEventDate(new Date().toISOString().slice(0, 10))}>Hoy</button>
+              <button type="button" onClick={() => { const d = new Date(); d.setDate(d.getDate() - 1); setEventDate(d.toISOString().slice(0, 10)) }}>Ayer</button>
+              {eventDate && <button type="button" onClick={() => setEventDate('')}>Limpiar</button>}
+            </div>
+          </div>
+        </div>
         <label>Precio por foto <div className="gallery-price-field"><span>$</span><input type="number" min="0" max="2147483647" step="1" inputMode="numeric" value={price} onChange={(event) => setPrice(event.target.value)} /><small>ARS</small></div></label>
         
         <div className="gallery-cover-field">
