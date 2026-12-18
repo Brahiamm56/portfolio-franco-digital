@@ -1817,64 +1817,69 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
         </main>
       ) : (
         <>
-          <main className="gallery-client__main">
-            <a className="gallery-client__back" href="/galerias" onClick={handleBack}>
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <g clipPath="url(#gallery-back-arrow-clip)">
-                  <path d="M13.5303 8.53033C13.8232 8.23744 13.8232 7.76256 13.5303 7.46967C13.2374 7.17678 12.7626 7.17678 12.4697 7.46967L8.46967 11.4697C8.32902 11.6103 8.25 11.8011 8.25 12C8.25 12.1989 8.32902 12.3897 8.46967 12.5303L12.4697 16.5303C12.7626 16.8232 13.2374 16.8232 13.5303 16.5303C13.8232 16.2374 13.8232 15.7626 13.5303 15.4697L10.0607 12L13.5303 8.53033Z" fill="currentColor" />
-                  <path fillRule="evenodd" clipRule="evenodd" d="M12 .25C5.51065 .25 .25 5.51065 .25 12S5.51065 23.75 12 23.75 23.75 18.4893 23.75 12 18.4893 .25 12 .25ZM1.75 12C1.75 6.33908 6.33908 1.75 12 1.75S22.25 6.33908 22.25 12 17.6609 22.25 12 22.25 1.75 17.6609 1.75 12Z" fill="currentColor" />
-                </g>
-                <defs><clipPath id="gallery-back-arrow-clip"><rect width="24" height="24" fill="currentColor" /></clipPath></defs>
-              </svg>
-              Volver a galerías
-            </a>
+          {/* Portada y encabezado full-bleed del evento debajo del navbar */}
+          <header className="gallery-client__hero">
+            {(gallery.coverPhotoUrl || gallery.photos[0]?.url) ? (
+              <img
+                src={gallery.coverPhotoUrl || gallery.photos[0]?.url}
+                alt={`Portada de ${gallery.title}`}
+                className="gallery-client__hero-image"
+                draggable={false}
+                fetchPriority="high"
+                decoding="async"
+                onContextMenu={(e) => e.preventDefault()}
+              />
+            ) : (
+              <div className="gallery-client__hero-fallback">
+                <PhotoMark />
+              </div>
+            )}
+            <div className="gallery-client__hero-gradient" aria-hidden="true" />
 
-            {/* Portada y encabezado del evento */}
-            <header className="gallery-client__hero">
-              <div className="gallery-client__hero-media">
-                {gallery.coverPhotoUrl ? (
-                  <img
-                    src={gallery.coverPhotoUrl}
-                    alt={`Portada de ${gallery.title}`}
-                    className="gallery-client__hero-image"
-                    draggable={false}
-                    fetchPriority="high"
-                    decoding="async"
-                    onContextMenu={(e) => e.preventDefault()}
-                  />
-                ) : (
-                  <div className="gallery-client__hero-fallback">
-                    <PhotoMark />
-                  </div>
+            <div className="gallery-client__hero-top">
+              <a className="gallery-client__back" href="/galerias" onClick={handleBack}>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <g clipPath="url(#gallery-back-arrow-clip)">
+                    <path d="M13.5303 8.53033C13.8232 8.23744 13.8232 7.76256 13.5303 7.46967C13.2374 7.17678 12.7626 7.17678 12.4697 7.46967L8.46967 11.4697C8.32902 11.6103 8.25 11.8011 8.25 12C8.25 12.1989 8.32902 12.3897 8.46967 12.5303L12.4697 16.5303C12.7626 16.8232 13.2374 16.8232 13.5303 16.5303C13.8232 16.2374 13.8232 15.7626 13.5303 15.4697L10.0607 12L13.5303 8.53033Z" fill="currentColor" />
+                    <path fillRule="evenodd" clipRule="evenodd" d="M12 .25C5.51065 .25 .25 5.51065 .25 12S5.51065 23.75 12 23.75 23.75 18.4893 23.75 12 18.4893 .25 12 .25ZM1.75 12C1.75 6.33908 6.33908 1.75 12 1.75S22.25 6.33908 22.25 12 17.6609 22.25 12 22.25 1.75 17.6609 1.75 12Z" fill="currentColor" />
+                  </g>
+                  <defs><clipPath id="gallery-back-arrow-clip"><rect width="24" height="24" fill="currentColor" /></clipPath></defs>
+                </svg>
+                Volver a galerías
+              </a>
+              <span className="gallery-client__hero-tag">GALERÍA DE FOTOS</span>
+            </div>
+
+            <div className="gallery-client__hero-body">
+              <div className="gallery-client__hero-avatar">
+                <img src={francoLogo} alt="Franco Digital" className="public-gallery-hero__logo" />
+              </div>
+              <p className="gallery-client__hero-meta">
+                <span className="gallery-client__hero-client">{gallery.clientName}</span>
+                {gallery.eventDate && (
+                  <span className="gallery-client__hero-date">
+                    {' · '}
+                    {new Date(`${gallery.eventDate}T12:00:00`).toLocaleDateString('es-AR', {
+                      day: 'numeric',
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+                  </span>
                 )}
-                <div className="gallery-client__hero-gradient" aria-hidden="true" />
-                <span className="gallery-client__hero-tag">GALERÍA DE FOTOS</span>
+              </p>
+              <h1 className="gallery-client__hero-title">{gallery.title}</h1>
+              <div className="gallery-client__hero-bar">
+                <span className="gallery-client__hero-count">
+                  <strong>{gallery.photos.length}</strong> {gallery.photos.length === 1 ? 'foto disponible' : 'fotos disponibles'}
+                </span>
+                <span className="gallery-client__hero-tip">
+                  Tocá una foto para ampliarla o usá <strong>＋</strong> para elegir tus fotos
+                </span>
               </div>
-              <div className="gallery-client__hero-body">
-                <p className="gallery-client__hero-meta">
-                  <span className="gallery-client__hero-client">{gallery.clientName}</span>
-                  {gallery.eventDate && (
-                    <span className="gallery-client__hero-date">
-                      {' · '}
-                      {new Date(`${gallery.eventDate}T12:00:00`).toLocaleDateString('es-AR', {
-                        day: 'numeric',
-                        month: 'long',
-                        year: 'numeric',
-                      })}
-                    </span>
-                  )}
-                </p>
-                <h1 className="gallery-client__hero-title">{gallery.title}</h1>
-                <div className="gallery-client__hero-bar">
-                  <span className="gallery-client__hero-count">
-                    <strong>{gallery.photos.length}</strong> {gallery.photos.length === 1 ? 'foto disponible' : 'fotos disponibles'}
-                  </span>
-                  <span className="gallery-client__hero-tip">
-                    Tocá una foto para ampliarla o usá <strong>＋</strong> para elegir tus fotos
-                  </span>
-                </div>
-              </div>
-            </header>
+            </div>
+          </header>
+
+          <main className="gallery-client__main">
 
             {selectionError && <p className="gallery-client__selection-error" role="alert">{selectionError}</p>}
             {gallery.photos.length ? (

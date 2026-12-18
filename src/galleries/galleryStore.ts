@@ -373,14 +373,9 @@ export async function getPublishedGallery(shareToken: string, forceFresh = false
   const response = await dataClient.queries.getPublicGallery({ token: shareToken }, { authMode: 'apiKey' })
   if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
   if (!response.data) return null
-  const result: PublicPhotoGallery = {
-    id: response.data.id,
-    title: response.data.title,
-    clientName: response.data.clientName,
-    eventDate: response.data.eventDate ?? '',
-    clientSelectedPhotoIds: (response.data.clientSelectedPhotoIds ?? []).filter((id): id is string => Boolean(id)),
-    coverPhotoId: response.data.coverPhotoId ?? null,
-    photos: (response.data.photos ?? []).filter((photo): photo is NonNullable<typeof photo> => Boolean(photo)).map((photo) => ({
+  const mappedPhotos: PublicGalleryPhoto[] = (response.data.photos ?? [])
+    .filter((photo): photo is NonNullable<typeof photo> => Boolean(photo))
+    .map((photo) => ({
       id: photo.id,
       filename: photo.filename,
       priceArs: photo.priceArs,
@@ -388,7 +383,17 @@ export async function getPublishedGallery(shareToken: string, forceFresh = false
       storagePath: '',
       hasWatermark: photo.hasWatermark,
       allowDownload: photo.allowDownload,
-    })),
+    }))
+  const cover = resolveGalleryCoverPhoto(mappedPhotos, response.data.coverPhotoId)
+  const result: PublicPhotoGallery = {
+    id: response.data.id,
+    title: response.data.title,
+    clientName: response.data.clientName,
+    eventDate: response.data.eventDate ?? '',
+    clientSelectedPhotoIds: (response.data.clientSelectedPhotoIds ?? []).filter((id): id is string => Boolean(id)),
+    coverPhotoId: cover?.id ?? null,
+    coverPhotoUrl: cover?.url ?? null,
+    photos: mappedPhotos,
   }
   publishedGalleryCache.set(shareToken, { data: result, timestamp: Date.now() }); return result
 }
