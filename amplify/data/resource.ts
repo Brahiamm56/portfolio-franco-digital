@@ -22,6 +22,7 @@ const schema = a.schema({
     gallery: a.belongsTo('PhotoGallery', 'galleryId'),
     originalFilename: a.string().required(),
     storagePath: a.string().required(),
+    thumbPath: a.string(),
     priceArs: a.integer().required(),
     hasWatermark: a.boolean().required(),
     allowDownload: a.boolean().required(),
@@ -34,6 +35,7 @@ const schema = a.schema({
     filename: a.string().required(),
     priceArs: a.integer().required(),
     url: a.string().required(),
+    thumbUrl: a.string(),
     hasWatermark: a.boolean().required(),
     allowDownload: a.boolean().required(),
   }),
@@ -57,6 +59,7 @@ const schema = a.schema({
     createdAt: a.string().required(),
     photoCount: a.integer().required(),
     coverPhotoUrl: a.string(),
+    coverThumbUrl: a.string(),
     previewPhotos: a.ref('PublicPreviewPhoto').array().required(),
   }),
 

@@ -432,10 +432,12 @@ function ContactSection({ compact = false }: { compact?: boolean }) {
   )
 }
 
+const isFastGalleryRoute = (path: string) => path === '/admin' || path === '/galerias' || path.startsWith('/galeria/')
+
 function App() {
   const [menuOpen, setMenuOpen] = useState(false)
-  const [introComplete, setIntroComplete] = useState(false)
   const [pathname, setPathname] = useState(() => normalizePath(window.location.pathname))
+  const [introComplete, setIntroComplete] = useState(() => isFastGalleryRoute(normalizePath(window.location.pathname)))
   const rootRef = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const menuHasOpened = useRef(false)
@@ -485,6 +487,7 @@ function App() {
 
   useLayoutEffect(() => {
     if (!rootRef.current || !introComplete) return
+    if (isFastGalleryRoute(pathname)) return
 
     const context = gsap.context(() => {
       gsap.fromTo(
@@ -594,7 +597,7 @@ function App() {
           <GalleryStudio mode="admin" onNavigate={navigate} />
         </Suspense>
       ) : <>
-      {!introComplete && <Intro onComplete={() => setIntroComplete(true)} />}
+      {!introComplete && !isFastGalleryRoute(pathname) && <Intro onComplete={() => setIntroComplete(true)} />}
       <header className="site-header" id="top">
         <a className="brand-lockup" href="/" onClick={internalLink('/')} aria-label="Franco Digital, inicio">
           <img className="brand-logo" src={francoLogo} alt="Logo de Franco Digital" />

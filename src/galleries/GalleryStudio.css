@@ -404,10 +404,11 @@
 .gallery-client__photo.is-selected .gallery-client__check { border-color: var(--gallery-red); background: var(--gallery-red); }
 .gallery-client__photo-price { position: absolute; z-index: 4; right: .9rem; bottom: .8rem; left: .9rem; width: fit-content; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; padding: .4rem .7rem; background: rgba(10,12,14,.76); color: #fff; font-family: 'Space Grotesk', sans-serif; font-size: .7rem; backdrop-filter: blur(8px); }
 
-/* Marca de agua con líneas protectoras */
-.gallery-photo-watermark { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; user-select: none; -webkit-user-select: none; z-index: 2; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 1.1rem; overflow: hidden; }
-.gallery-photo-watermark__lines { position: absolute; inset: 0; width: 100%; height: 100%; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cline x1='0' y1='0' x2='160' y2='160' stroke='rgba(255,255,255,0.28)' stroke-width='1.2'/%3E%3Cline x1='0' y1='160' x2='160' y2='0' stroke='rgba(255,255,255,0.28)' stroke-width='1.2'/%3E%3Cline x1='0' y1='0' x2='160' y2='160' stroke='rgba(0,0,0,0.2)' stroke-width='0.7' stroke-dasharray='4 4'/%3E%3Cline x1='0' y1='160' x2='160' y2='0' stroke='rgba(0,0,0,0.2)' stroke-width='0.7' stroke-dasharray='4 4'/%3E%3Ctext x='80' y='80' text-anchor='middle' dominant-baseline='middle' fill='rgba(255,255,255,0.22)' font-size='10' font-family='sans-serif' font-weight='bold' letter-spacing='2' transform='rotate(-45 80 80)'%3EFRANCO DIGITAL%3C/text%3E%3C/svg%3E"); background-repeat: repeat; background-size: 160px 160px; }
-.gallery-photo-watermark__badge { position: relative; z-index: 3; padding: .32rem .9rem; border-radius: 999px; background: rgba(10, 12, 14, 0.78); border: 1px solid rgba(255, 255, 255, 0.3); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #ffffff; font-family: 'Space Grotesk', sans-serif; font-size: .62rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45); }
+/* Marca de agua anti-IA con difuminado sutil y tramas duales */
+.gallery-photo-watermark { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; user-select: none; -webkit-user-select: none; z-index: 2; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 1.05rem; overflow: hidden; }
+.gallery-photo-watermark__frosted { position: absolute; inset: -10%; z-index: 1; pointer-events: none; background: repeating-linear-gradient(-28deg, transparent 0px, transparent 54px, rgba(255, 255, 255, 0.045) 54px, rgba(255, 255, 255, 0.045) 78px, transparent 78px, transparent 132px); }
+.gallery-photo-watermark__lines { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='180' viewBox='0 0 220 180'%3E%3Cpath d='M-20 40 Q35 28 90 40 T200 40 T310 40' fill='none' stroke='rgba(255,255,255,0.22)' stroke-width='0.95'/%3E%3Cpath d='M-20 130 Q35 142 90 130 T200 130 T310 130' fill='none' stroke='rgba(0,0,0,0.22)' stroke-width='0.9'/%3E%3Cline x1='0' y1='0' x2='220' y2='180' stroke='rgba(255,255,255,0.16)' stroke-width='0.8'/%3E%3Cline x1='220' y1='0' x2='0' y2='180' stroke='rgba(0,0,0,0.15)' stroke-width='0.75' stroke-dasharray='5 5'/%3E%3Ctext x='62' y='52' text-anchor='middle' dominant-baseline='middle' fill='rgba(255,255,255,0.28)' stroke='rgba(0,0,0,0.24)' stroke-width='0.5' paint-order='stroke' font-size='10' font-family='sans-serif' font-weight='700' letter-spacing='1.4' transform='rotate(-28 62 52)'%3E%C2%A9 FRANCO DIGITAL%3C/text%3E%3Ctext x='166' y='136' text-anchor='middle' dominant-baseline='middle' fill='rgba(255,255,255,0.2)' stroke='rgba(0,0,0,0.18)' stroke-width='0.4' paint-order='stroke' font-size='7.4' font-family='sans-serif' font-weight='600' letter-spacing='1.2' transform='rotate(-28 166 136)'%3EVISTA PREVIA%3C/text%3E%3C/svg%3E"); background-repeat: repeat; background-size: 220px 180px; }
+.gallery-photo-watermark__badge { position: relative; z-index: 3; padding: .28rem .78rem; border-radius: 999px; background: rgba(10, 12, 14, 0.56); border: 1px solid rgba(255, 255, 255, 0.28); color: rgba(255, 255, 255, 0.92); font-family: 'Space Grotesk', sans-serif; font-size: .58rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; box-shadow: 0 3px 14px rgba(0, 0, 0, 0.35); }
 .gallery-client__contact { display: grid; gap: 1rem; margin-top: 2rem; border-top: 1px solid rgba(255,255,255,.12); padding: 1.4rem .2rem 1rem; }
 .gallery-client__contact h2 { margin: 0; color: #f4f3ef; font-family: 'Barlow Condensed', sans-serif; font-size: clamp(1.8rem, 4vw, 2.4rem); font-weight: 600; }
 .gallery-client__contact-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
@@ -2625,5 +2626,178 @@ button.gallery-sidebar__link {
   .gallery-bottom-sheet__list--large {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: .65rem;
+  }
+}
+
+/* ── Fast Hero Blur-Up Layer ── */
+.gallery-client__hero-image--base {
+  z-index: 0;
+  filter: saturate(1.02) brightness(0.76) blur(2px);
+  transform: scale(1.02);
+}
+.gallery-client__hero-image:not(.gallery-client__hero-image--base) {
+  z-index: 1;
+}
+
+/* ── Subtle Difuminado & Anti-AI Watermark Across Grid, Cart & Lightbox ── */
+.gallery-client__photo.is-watermarked .gallery-client__photo-img.is-visible {
+  filter: blur(0.95px) contrast(0.98) saturate(0.95);
+  transform: scale(1.015);
+}
+.gallery-client__photo.is-watermarked .gallery-client__image-button:hover .gallery-client__photo-img.is-visible {
+  filter: blur(0.85px) contrast(0.99) saturate(0.97);
+  transform: scale(1.032);
+}
+.gallery-photo-watermark--cart {
+  padding-bottom: .45rem;
+}
+.gallery-photo-watermark--cart .gallery-photo-watermark__frosted,
+.gallery-photo-watermark--lightbox .gallery-photo-watermark__frosted {
+  backdrop-filter: blur(2.6px);
+  -webkit-backdrop-filter: blur(2.6px);
+  -webkit-mask-image: repeating-linear-gradient(
+    -28deg,
+    transparent 0px,
+    transparent 52px,
+    #000 52px,
+    #000 84px,
+    transparent 84px,
+    transparent 136px
+  );
+  mask-image: repeating-linear-gradient(
+    -28deg,
+    transparent 0px,
+    transparent 52px,
+    #000 52px,
+    #000 84px,
+    transparent 84px,
+    transparent 136px
+  );
+  background: rgba(255, 255, 255, 0.03);
+}
+.gallery-photo-watermark--cart .gallery-photo-watermark__lines {
+  background-size: 130px 106px;
+}
+.gallery-photo-watermark--cart .gallery-photo-watermark__badge {
+  font-size: .44rem;
+  padding: .16rem .46rem;
+  letter-spacing: .09em;
+}
+.gallery-photo-watermark--lightbox {
+  align-items: center;
+  padding-bottom: 0;
+}
+.gallery-photo-watermark--lightbox .gallery-photo-watermark__lines {
+  background-size: 240px 196px;
+}
+.gallery-photo-watermark--lightbox .gallery-photo-watermark__badge {
+  font-size: .68rem;
+  padding: .34rem 1.05rem;
+  background: rgba(10, 12, 14, 0.5);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+/* ── Cart Thumbnail Wrapper (Instant Cached Thumb + Watermark) ── */
+.gallery-bottom-sheet__thumb-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #171a1e;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.gallery-bottom-sheet__thumb-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.gallery-bottom-sheet__thumb-wrap.is-watermarked .gallery-bottom-sheet__thumb-img {
+  filter: blur(0.9px) contrast(0.98) saturate(0.95);
+  transform: scale(1.02);
+}
+
+/* ── Lightbox Baked/Protected Media ── */
+.gallery-lightbox__media.is-protected-baked,
+.gallery-lightbox__media.is-watermarked {
+  overflow: hidden;
+}
+.gallery-lightbox__img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.gallery-lightbox__img.is-watermarked {
+  filter: blur(1.4px) contrast(0.97) saturate(0.95);
+  transform: scale(1.015);
+}
+.gallery-lightbox__img.is-baked {
+  filter: none;
+  transform: none;
+}
+
+/* ── Admin Thumbnail Optimization Banner ── */
+.gallery-thumb-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.25rem;
+  padding: .95rem 1.15rem;
+  border-radius: 16px;
+  border: 1px solid rgba(242, 22, 50, 0.3);
+  background: linear-gradient(135deg, rgba(242, 22, 50, 0.1), rgba(20, 22, 26, 0.92));
+}
+.gallery-thumb-banner__copy {
+  flex: 1 1 260px;
+  display: grid;
+  gap: .3rem;
+}
+.gallery-thumb-banner__copy strong {
+  color: #ffffff;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: .88rem;
+}
+.gallery-thumb-banner__copy p {
+  margin: 0;
+  color: #c7cbcf;
+  font-size: .75rem;
+  line-height: 1.45;
+}
+.gallery-thumb-banner__bar {
+  height: 5px;
+  width: 100%;
+  max-width: 340px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: .25rem;
+}
+.gallery-thumb-banner__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--gallery-red);
+  transition: width 220ms ease;
+}
+
+@media (max-width: 760px) {
+  .gallery-client__photo.is-watermarked .gallery-client__photo-img.is-visible {
+    filter: blur(0.65px) contrast(0.98) saturate(0.95);
+    transform: scale(1.015);
+  }
+  .gallery-photo-watermark--grid .gallery-photo-watermark__lines {
+    background-size: 112px 92px;
+  }
+  .gallery-photo-watermark--grid .gallery-photo-watermark__badge {
+    font-size: .36rem;
+    padding: .12rem .34rem;
+    letter-spacing: .06em;
   }
 }

@@ -53,7 +53,7 @@ function projectToCard(project: (typeof projects)[number]): HeroCarouselCardItem
 }
 
 function galleryToCard(gallery: PublishedGalleryLink): HeroCarouselCardItem | null {
-  const coverUrl = gallery.coverPhotoUrl || gallery.previewPhotos[0]?.url
+  const coverUrl = gallery.coverThumbUrl || gallery.coverPhotoUrl || gallery.previewPhotos[0]?.url
   if (!coverUrl) return null
   const formattedDate = formatShortDate(gallery.eventDate)
   const metaParts = [formattedDate, gallery.clientName].filter(Boolean)
@@ -99,7 +99,12 @@ export default function HeroEventCarousel({
       .then(async (store) => {
         if (!active) return
         setPrefetchFn(() => store.prefetchPublishedGallery)
-        const published = await store.listPublishedGalleries()
+        const cached = store.getCachedPublishedGalleries()
+        if (cached && cached.data.length > 0) {
+          setLiveGalleries(cached.data)
+          if (!cached.isStale) return
+        }
+        const published = await store.listPublishedGalleries(Boolean(cached?.isStale))
         if (active && published.length > 0) {
           setLiveGalleries(published)
         }
@@ -300,7 +305,9 @@ export default function HeroEventCarousel({
                 <img
                   src={item.coverUrl}
                   alt={`Portada de ${item.title}`}
+                  crossOrigin={item.kind === 'gallery' ? 'anonymous' : undefined}
                   loading={index < 3 ? 'eager' : 'lazy'}
+                  fetchPriority={index < 2 ? 'high' : 'auto'}
                   decoding="async"
                   draggable={false}
                 />

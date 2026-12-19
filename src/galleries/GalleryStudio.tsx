@@ -8,10 +8,13 @@ import { isAdminSession, signInAdmin, signOut } from './awsAuth'
 import { isAwsConfigured } from './awsClient'
 import {
   addGalleryPhotos,
+  backfillMissingThumbnails,
   cleanPhotoFilename,
   createGallery,
   deleteGallery,
   galleryShareUrl,
+  getCachedPublishedGalleries,
+  getCachedPublishedGallery,
   getPublishedGallery,
   listPublishedGalleries,
   listGalleries,
@@ -31,6 +34,15 @@ import {
   type PublicPhotoGallery,
   type PublishedGalleryLink,
 } from './galleryStore'
+import {
+  createImageLoadQueue,
+  getGalleryHint,
+  getMemoryThumbUrl,
+  loadCachedThumbUrl,
+  renderProtectedWatermarkBlob,
+  saveThumbFromImageElement,
+  type ImageLoadQueue,
+} from './photoCache'
 import './GalleryStudio.css'
 
 const whatsappPhone = '5493624080801'
@@ -77,11 +89,12 @@ function PhotoMark() {
   return <span className="photo-mark" aria-hidden="true"><i /><i /><i /><i /></span>
 }
 
-function PhotoWatermark() {
+function PhotoWatermark({ variant = 'grid' }: { variant?: 'grid' | 'cart' | 'lightbox' }) {
   return (
-    <div className="gallery-photo-watermark" aria-hidden="true">
+    <div className={`gallery-photo-watermark gallery-photo-watermark--${variant}`} aria-hidden="true">
+      <span className="gallery-photo-watermark__frosted" />
       <span className="gallery-photo-watermark__lines" />
-      <span className="gallery-photo-watermark__badge">FRANCO DIGITAL</span>
+      <span className="gallery-photo-watermark__badge">© FRANCO DIGITAL</span>
     </div>
   )
 }
@@ -346,7 +359,7 @@ function GalleryPhotoManager({
                 onClick={() => toggle(photo.id)}
                 aria-pressed={isSelected}
               >
-                <img src={photo.url} alt="" loading="lazy" />
+                <img src={photo.thumbUrl || photo.url} alt="" loading="lazy" decoding="async" />
                 <span className={`gallery-photo-manager__wm-tag ${hasWatermark ? 'is-wm' : 'is-clean'}`}>
                   {hasWatermark ? 'MARCA' : 'SIN MARCA'}
                 </span>
@@ -765,6 +778,34 @@ function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [addFiles, setAddFiles] = useState<File[]>([])
   const [addFileWatermarks, setAddFileWatermarks] = useState<boolean[]>([])
   const [addMasterWatermark, setAddMasterWatermark] = useState(true)
+  const [thumbProgress, setThumbProgress] = useState<{ done: number; total: number } | null>(null)
+
+  const missingThumbCount = useMemo(
+    () => (usingDemoGalleryStore ? 0 : galleries.reduce((sum, g) => sum + g.photos.filter((p) => !p.thumbPath).length, 0)),
+    [galleries],
+  )
+
+  const handleOptimizeThumbs = async () => {
+    if (thumbProgress || !missingThumbCount) return
+    setError('')
+    setNotice('')
+    setThumbProgress({ done: 0, total: missingThumbCount })
+    try {
+      const result = await backfillMissingThumbnails(galleries, (done, total) => {
+        setThumbProgress({ done, total })
+      })
+      await refresh(false)
+      if (result.failed > 0) {
+        setNotice(`Miniaturas rápidas creadas: ${result.optimized}. No se pudieron procesar ${result.failed}.`)
+      } else {
+        setNotice(`Listo: ${result.optimized} fotos optimizadas con miniaturas rápidas WebP.`)
+      }
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'No pudimos optimizar las miniaturas.'))
+    } finally {
+      setThumbProgress(null)
+    }
+  }
 
   const coverPreviewUrl = useMemo(() => coverFile ? URL.createObjectURL(coverFile) : null, [coverFile])
   const filePreviews = useMemo(() => files.map((file, index) => ({
@@ -1084,6 +1125,32 @@ function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
           {notice && <div className="gallery-notice" role="status"><span>✓</span>{notice}<button type="button" onClick={() => setNotice('')} aria-label="Cerrar">×</button></div>}
           {error && <div className="gallery-error" role="alert">{error}<button type="button" onClick={() => setError('')} aria-label="Cerrar">×</button></div>}
 
+          {!loading && missingThumbCount > 0 && (
+            <div className="gallery-thumb-banner" role="region" aria-label="Optimización de velocidad">
+              <div className="gallery-thumb-banner__copy">
+                <strong>Acelerá la carga de tus galerías</strong>
+                <p>
+                  {thumbProgress
+                    ? `Generando miniaturas rápidas WebP: ${thumbProgress.done} de ${thumbProgress.total}…`
+                    : `Hay ${missingThumbCount} ${missingThumbCount === 1 ? 'foto' : 'fotos'} sin miniatura rápida. Al optimizarlas cargan muchísimo más rápido en celular y carrito (sin perder calidad en la original).`}
+                </p>
+                {thumbProgress && (
+                  <div className="gallery-thumb-banner__bar" aria-hidden="true">
+                    <span style={{ width: `${Math.round((thumbProgress.done / Math.max(1, thumbProgress.total)) * 100)}%` }} />
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                className="gallery-button gallery-button--small gallery-button--primary"
+                disabled={Boolean(thumbProgress)}
+                onClick={() => void handleOptimizeThumbs()}
+              >
+                {thumbProgress ? `${Math.round((thumbProgress.done / Math.max(1, thumbProgress.total)) * 100)}%` : 'Optimizar ahora'}
+              </button>
+            </div>
+          )}
+
           {loading ? <div className="gallery-empty"><span className="gallery-spinner" /><p>Cargando tus galerías…</p></div> : galleries.length === 0 ? (
             <div className="gallery-empty"><PhotoMark /><h3>El archivo empieza acá.</h3><p>Creá tu primera galería para organizar las fotos de un cliente.</p><button className="gallery-button gallery-button--outline" type="button" onClick={() => setShowCreate(true)}>Crear primera galería <span>＋</span></button></div>
           ) : filteredGalleries.length === 0 ? (
@@ -1091,7 +1158,8 @@ function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
           ) : (
             <div className="gallery-card-list">
               {filteredGalleries.map((gallery, index) => {
-                const coverUrl = gallery.coverPhotoUrl || gallery.photos[0]?.url
+                const coverPhoto = gallery.photos.find((p) => p.id === gallery.coverPhotoId) ?? gallery.photos[0]
+                const coverUrl = coverPhoto?.thumbUrl || gallery.coverPhotoUrl || gallery.photos[0]?.url
                 const watermarkedCount = gallery.photos.filter((p) => p.hasWatermark !== false).length
                 const downloadCount = gallery.photos.filter((p) => p.allowDownload === true).length
                 return (
@@ -1376,75 +1444,15 @@ function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
   )
 }
 
-async function renderWatermarkedBlob(sourceBlob: Blob): Promise<Blob> {
-  const bitmapUrl = URL.createObjectURL(sourceBlob)
+async function fetchCorsPhotoBlob(url: string): Promise<Blob> {
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image()
-      el.onload = () => resolve(el)
-      el.onerror = reject
-      el.src = bitmapUrl
-    })
-    const width = img.naturalWidth || img.width
-    const height = img.naturalHeight || img.height
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return sourceBlob
-    ctx.drawImage(img, 0, 0, width, height)
-
-    const minDim = Math.min(width, height)
-    const patternFontSize = Math.max(18, Math.round(minDim * 0.032))
-
-    ctx.save()
-    ctx.translate(width / 2, height / 2)
-    ctx.rotate(-Math.PI / 6)
-    ctx.font = `700 ${patternFontSize}px "Space Grotesk", sans-serif`
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    const stepX = patternFontSize * 9.5
-    const stepY = patternFontSize * 4.2
-    const diag = Math.hypot(width, height)
-    for (let y = -diag; y <= diag; y += stepY) {
-      for (let x = -diag; x <= diag; x += stepX) {
-        ctx.fillText('FRANCO DIGITAL', x, y)
-      }
-    }
-    ctx.restore()
-
-    // Pill central FRANCO DIGITAL
-    const pillFontSize = Math.max(16, Math.round(minDim * 0.034))
-    ctx.save()
-    ctx.font = `700 ${pillFontSize}px "Space Grotesk", sans-serif`
-    const label = 'FRANCO DIGITAL'
-    const metrics = ctx.measureText(label)
-    const padX = pillFontSize * 1.15
-    const padY = pillFontSize * 0.52
-    const boxW = metrics.width + padX * 2
-    const boxH = pillFontSize + padY * 2
-    const boxX = (width - boxW) / 2
-    const boxY = (height - boxH) / 2
-    const radius = boxH / 2
-    ctx.fillStyle = 'rgba(12, 14, 16, 0.62)'
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)'
-    ctx.lineWidth = Math.max(1.5, pillFontSize * 0.08)
-    ctx.beginPath()
-    ctx.roundRect(boxX, boxY, boxW, boxH, radius)
-    ctx.fill()
-    ctx.stroke()
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(label, width / 2, height / 2)
-    ctx.restore()
-
-    return await new Promise<Blob>((resolve) => {
-      canvas.toBlob((out) => resolve(out ?? sourceBlob), 'image/jpeg', 0.92)
-    })
-  } finally {
-    URL.revokeObjectURL(bitmapUrl)
+    const response = await fetch(url, { mode: 'cors', cache: 'default' })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.blob()
+  } catch {
+    const retry = await fetch(url, { mode: 'cors', cache: 'no-store' })
+    if (!retry.ok) throw new Error(`HTTP ${retry.status}`)
+    return await retry.blob()
   }
 }
 
@@ -1452,10 +1460,10 @@ async function downloadPhotoAsset(url: string, rawFilename: string, withWatermar
   const baseName = cleanPhotoFilename(rawFilename) || 'foto.jpg'
   const fileName = withWatermark ? baseName.replace(/(\.[^.]+)?$/, '.jpg') : baseName
   try {
-    const response = await fetch(url, { mode: 'cors', cache: 'no-store' })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const rawBlob = await response.blob()
-    const finalBlob = withWatermark ? await renderWatermarkedBlob(rawBlob) : rawBlob
+    const rawBlob = await fetchCorsPhotoBlob(url)
+    const finalBlob = withWatermark
+      ? await renderProtectedWatermarkBlob(rawBlob, { maxDimension: 2200, quality: 0.88 })
+      : rawBlob
     const downloadBlob = new Blob([finalBlob], { type: 'application/octet-stream' })
     const blobUrl = URL.createObjectURL(downloadBlob)
     const a = document.createElement('a')
@@ -1476,11 +1484,54 @@ async function downloadPhotoAsset(url: string, rawFilename: string, withWatermar
   }
 }
 
+function CartPhotoThumb({ photo }: { photo: PublicPhotoGallery['photos'][number] }) {
+  const hasWatermark = photo.hasWatermark !== false
+  const direct = photo.thumbUrl || getMemoryThumbUrl(photo.id)
+  const [resolved, setResolved] = useState<{ id: string; url: string } | null>(null)
+  const [erroredId, setErroredId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (direct) return
+    let active = true
+    void loadCachedThumbUrl(photo.id).then((cached) => {
+      if (!active) return
+      setResolved({ id: photo.id, url: cached || photo.url })
+    })
+    return () => { active = false }
+  }, [direct, photo.id, photo.url])
+
+  const candidateSrc = direct || (resolved?.id === photo.id ? resolved.url : null)
+  const src = erroredId === photo.id ? photo.url : candidateSrc
+
+  return (
+    <div className={`gallery-bottom-sheet__thumb-wrap gallery-bottom-sheet__thumb--large ${hasWatermark ? 'is-watermarked' : ''}`}>
+      {src ? (
+        <img
+          src={src}
+          alt={cleanPhotoFilename(photo.filename)}
+          crossOrigin="anonymous"
+          decoding="async"
+          draggable={false}
+          onContextMenu={(e) => e.preventDefault()}
+          onError={() => {
+            if (src !== photo.url) setErroredId(photo.id)
+          }}
+          className="gallery-bottom-sheet__thumb-img"
+        />
+      ) : (
+        <span className="gallery-client__photo-shimmer" aria-hidden="true" />
+      )}
+      {hasWatermark && <PhotoWatermark variant="cart" />}
+    </div>
+  )
+}
+
 function PublicPhotoItem({
   photo,
   index,
   galleryTitle,
   isSelected,
+  loadQueue,
   onOpenPreview,
   onToggle,
 }: {
@@ -1488,12 +1539,115 @@ function PublicPhotoItem({
   index: number
   galleryTitle: string
   isSelected: boolean
+  loadQueue: ImageLoadQueue
   onOpenPreview: () => void
   onToggle: () => void
 }) {
+  const articleRef = useRef<HTMLElement>(null)
+  const imgRef = useRef<HTMLImageElement>(null)
+  const releaseRef = useRef<(() => void) | null>(null)
+  const hasWatermark = photo.hasWatermark !== false
+  const serverThumb = photo.thumbUrl || null
+  const isEager = index < 6
+
+  const [imgSrc, setImgSrc] = useState<string | null>(() => {
+    if (serverThumb) return isEager ? serverThumb : null
+    const cached = getMemoryThumbUrl(photo.id)
+    if (cached) return cached
+    return isEager ? photo.url : null
+  })
   const [loaded, setLoaded] = useState(false)
   const [hasError, setHasError] = useState(false)
   const [isDownloading, setIsDownloading] = useState(false)
+  const [shouldLoad, setShouldLoad] = useState(isEager || Boolean(serverThumb && index < 12))
+
+  // Check persistent Cache API thumbnail for returning visits (works even after S3 URL re-signing)
+  useEffect(() => {
+    if (serverThumb || imgSrc) return
+    let active = true
+    void loadCachedThumbUrl(photo.id).then((cached) => {
+      if (active && cached) {
+        setImgSrc((current) => current ?? cached)
+      }
+    })
+    return () => { active = false }
+  }, [photo.id, serverThumb, imgSrc])
+
+  // Observe viewport with modest lookahead so offscreen photos never choke the visible fold
+  useEffect(() => {
+    if (shouldLoad && imgSrc) return
+    const node = articleRef.current
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setShouldLoad(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setShouldLoad(true)
+          loadQueue.bump(photo.id, 1000 - index)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '320px 0px', threshold: 0.01 },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [shouldLoad, imgSrc, loadQueue, photo.id, index])
+
+  // Enqueue network load when needed, prioritized by fold/visibility
+  useEffect(() => {
+    if (!shouldLoad || imgSrc) return
+    const targetSrc = serverThumb || photo.url
+    const priority = isEager ? (2000 - index) : (1000 - index)
+    const cancel = loadQueue.enqueue(photo.id, Boolean(serverThumb), priority, (release) => {
+      releaseRef.current = release
+      setImgSrc(targetSrc)
+    })
+    return () => {
+      cancel()
+    }
+  }, [shouldLoad, imgSrc, serverThumb, photo.url, photo.id, index, isEager, loadQueue])
+
+  // Release slot on unmount if still holding one
+  useEffect(() => () => {
+    releaseRef.current?.()
+    releaseRef.current = null
+  }, [])
+
+  // Handle already-cached images instantaneously without waiting for another onLoad tick
+  useEffect(() => {
+    if (!imgSrc) return
+    const el = imgRef.current
+    if (el && el.complete && el.naturalWidth > 0) {
+      setLoaded(true)
+      releaseRef.current?.()
+      releaseRef.current = null
+      if (!serverThumb && imgSrc === photo.url) {
+        saveThumbFromImageElement(photo.id, el)
+      }
+    }
+  }, [imgSrc, serverThumb, photo.id, photo.url])
+
+  const handleLoad = () => {
+    setLoaded(true)
+    releaseRef.current?.()
+    releaseRef.current = null
+    if (!serverThumb && imgRef.current && imgSrc === photo.url) {
+      saveThumbFromImageElement(photo.id, imgRef.current)
+    }
+  }
+
+  const handleError = () => {
+    releaseRef.current?.()
+    releaseRef.current = null
+    // If cached blob/thumb failed, fall back cleanly to original URL
+    if (imgSrc && imgSrc !== photo.url) {
+      setImgSrc(photo.url)
+      return
+    }
+    setHasError(true)
+  }
 
   const handleDownload = async (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -1501,14 +1655,17 @@ function PublicPhotoItem({
     setIsDownloading(true)
     try {
       const fileName = cleanPhotoFilename(photo.filename) || `foto-${index + 1}.jpg`
-      await downloadPhotoAsset(photo.url, fileName, photo.hasWatermark !== false)
+      await downloadPhotoAsset(photo.url, fileName, hasWatermark)
     } finally {
       setTimeout(() => setIsDownloading(false), 800)
     }
   }
 
   return (
-    <article className={`gallery-client__photo ${isSelected ? 'is-selected' : ''} ${loaded ? 'is-loaded' : 'is-loading'}`}>
+    <article
+      ref={articleRef}
+      className={`gallery-client__photo ${isSelected ? 'is-selected' : ''} ${loaded ? 'is-loaded' : 'is-loading'} ${hasWatermark ? 'is-watermarked' : ''}`}
+    >
       <button
         type="button"
         className="gallery-client__image-button"
@@ -1521,20 +1678,23 @@ function PublicPhotoItem({
             <span className="gallery-client__photo-skeleton-num">{String(index + 1).padStart(2, '0')}</span>
           </div>
         )}
-        <img
-          src={photo.url}
-          alt={`${galleryTitle}, foto ${index + 1}`}
-          crossOrigin="anonymous"
-          loading={index < 12 ? 'eager' : 'lazy'}
-          fetchPriority={index < 4 ? 'high' : 'auto'}
-          decoding="async"
-          draggable={false}
-          onContextMenu={(e) => e.preventDefault()}
-          onLoad={() => setLoaded(true)}
-          onError={() => setHasError(true)}
-          className={`gallery-client__photo-img ${loaded ? 'is-visible' : 'is-hidden'}`}
-        />
-        {photo.hasWatermark !== false && <PhotoWatermark />}
+        {imgSrc && (
+          <img
+            ref={imgRef}
+            src={imgSrc}
+            alt={`${galleryTitle}, foto ${index + 1}`}
+            crossOrigin="anonymous"
+            loading={isEager ? 'eager' : 'lazy'}
+            fetchPriority={index < 2 ? 'high' : (index < 6 ? 'auto' : 'low')}
+            decoding="async"
+            draggable={false}
+            onContextMenu={(e) => e.preventDefault()}
+            onLoad={handleLoad}
+            onError={handleError}
+            className={`gallery-client__photo-img ${loaded ? 'is-visible' : 'is-hidden'}`}
+          />
+        )}
+        {hasWatermark && loaded && <PhotoWatermark variant="grid" />}
       </button>
       <button
         type="button"
@@ -1580,38 +1740,109 @@ function TrashIcon({ className = '' }: { className?: string }) {
   )
 }
 
-function PublicGallerySkeleton({ onBack }: { onBack?: (e: React.MouseEvent) => void }) {
+function PublicGallerySkeleton({
+  onBack,
+  hint,
+}: {
+  onBack?: (e: React.MouseEvent) => void
+  hint?: ReturnType<typeof getGalleryHint>
+}) {
+  const hintCover = hint?.coverThumbUrl || hint?.coverPhotoUrl
   return (
     <div className="gallery-client is-skeleton-state" aria-busy="true" aria-label="Cargando galería de fotos">
-      <main className="gallery-client__main">
-        <a className="gallery-client__back" href="/galerias" onClick={onBack}>
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <g clipPath="url(#gallery-back-arrow-clip)">
-              <path d="M13.5303 8.53033C13.8232 8.23744 13.8232 7.76256 13.5303 7.46967C13.2374 7.17678 12.7626 7.17678 12.4697 7.46967L8.46967 11.4697C8.32902 11.6103 8.25 11.8011 8.25 12C8.25 12.1989 8.32902 12.3897 8.46967 12.5303L12.4697 16.5303C12.7626 16.8232 13.2374 16.8232 13.5303 16.5303C13.8232 16.2374 13.8232 15.7626 13.5303 15.4697L10.0607 12L13.5303 8.53033Z" fill="currentColor" />
-              <path fillRule="evenodd" clipRule="evenodd" d="M12 .25C5.51065 .25 .25 5.51065 .25 12S5.51065 23.75 12 23.75 23.75 18.4893 23.75 12 18.4893 .25 12 .25ZM1.75 12C1.75 6.33908 6.33908 1.75 12 1.75S22.25 6.33908 22.25 12 17.6609 22.25 12 22.25 1.75 17.6609 1.75 12Z" fill="currentColor" />
-            </g>
-            <defs><clipPath id="gallery-back-arrow-clip"><rect width="24" height="24" fill="currentColor" /></clipPath></defs>
-          </svg>
-          Volver a galerías
-        </a>
-
-        {/* Portada y encabezado esqueleto inmediato */}
-        <header className="gallery-client__hero gallery-client__hero--skeleton">
-          <div className="gallery-client__hero-media">
+      {hint ? (
+        <header className="gallery-client__hero">
+          {hintCover ? (
+            <img
+              src={hintCover}
+              alt={`Portada de ${hint.title}`}
+              className="gallery-client__hero-image"
+              crossOrigin="anonymous"
+              fetchPriority="high"
+              decoding="async"
+              draggable={false}
+              onContextMenu={(e) => e.preventDefault()}
+            />
+          ) : (
+            <div className="gallery-client__hero-fallback"><PhotoMark /></div>
+          )}
+          <div className="gallery-client__hero-gradient" aria-hidden="true" />
+          <div className="gallery-client__hero-top">
+            <a className="gallery-client__back" href="/galerias" onClick={onBack}>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <g clipPath="url(#gallery-back-arrow-clip)">
+                  <path d="M13.5303 8.53033C13.8232 8.23744 13.8232 7.76256 13.5303 7.46967C13.2374 7.17678 12.7626 7.17678 12.4697 7.46967L8.46967 11.4697C8.32902 11.6103 8.25 11.8011 8.25 12C8.25 12.1989 8.32902 12.3897 8.46967 12.5303L12.4697 16.5303C12.7626 16.8232 13.2374 16.8232 13.5303 16.5303C13.8232 16.2374 13.8232 15.7626 13.5303 15.4697L10.0607 12L13.5303 8.53033Z" fill="currentColor" />
+                  <path fillRule="evenodd" clipRule="evenodd" d="M12 .25C5.51065 .25 .25 5.51065 .25 12S5.51065 23.75 12 23.75 23.75 18.4893 23.75 12 18.4893 .25 12 .25ZM1.75 12C1.75 6.33908 6.33908 1.75 12 1.75S22.25 6.33908 22.25 12 17.6609 22.25 12 22.25 1.75 17.6609 1.75 12Z" fill="currentColor" />
+                </g>
+                <defs><clipPath id="gallery-back-arrow-clip"><rect width="24" height="24" fill="currentColor" /></clipPath></defs>
+              </svg>
+              Volver a galerías
+            </a>
             <span className="gallery-client__hero-tag">GALERÍA DE FOTOS</span>
-            <div className="gallery-client__skeleton-shimmer" />
           </div>
           <div className="gallery-client__hero-body">
-            <div className="gallery-client__skeleton-line gallery-client__skeleton-line--client" />
-            <div className="gallery-client__skeleton-line gallery-client__skeleton-line--title" />
+            {hint.clientName && (
+              <p className="gallery-client__hero-meta">
+                <span className="gallery-client__hero-client">{hint.clientName}</span>
+                {hint.eventDate && (
+                  <span className="gallery-client__hero-date">
+                    {' · '}
+                    {new Date(`${hint.eventDate}T12:00:00`).toLocaleDateString('es-AR', {
+                      day: 'numeric',
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+                  </span>
+                )}
+              </p>
+            )}
+            <h1 className="gallery-client__hero-title">{hint.title}</h1>
             <div className="gallery-client__hero-bar">
               <div className="gallery-client__hero-loading-badge">
                 <span className="gallery-spinner" />
-                <span>Cargando fotos del evento…</span>
+                <span>
+                  {hint.photoCount
+                    ? `Preparando ${hint.photoCount} fotos…`
+                    : 'Cargando fotos del evento…'}
+                </span>
               </div>
             </div>
           </div>
         </header>
+      ) : null}
+      <main className="gallery-client__main">
+        {!hint && (
+          <>
+            <a className="gallery-client__back" href="/galerias" onClick={onBack}>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <g clipPath="url(#gallery-back-arrow-clip)">
+                  <path d="M13.5303 8.53033C13.8232 8.23744 13.8232 7.76256 13.5303 7.46967C13.2374 7.17678 12.7626 7.17678 12.4697 7.46967L8.46967 11.4697C8.32902 11.6103 8.25 11.8011 8.25 12C8.25 12.1989 8.32902 12.3897 8.46967 12.5303L12.4697 16.5303C12.7626 16.8232 13.2374 16.8232 13.5303 16.5303C13.8232 16.2374 13.8232 15.7626 13.5303 15.4697L10.0607 12L13.5303 8.53033Z" fill="currentColor" />
+                  <path fillRule="evenodd" clipRule="evenodd" d="M12 .25C5.51065 .25 .25 5.51065 .25 12S5.51065 23.75 12 23.75 23.75 18.4893 23.75 12 18.4893 .25 12 .25ZM1.75 12C1.75 6.33908 6.33908 1.75 12 1.75S22.25 6.33908 22.25 12 17.6609 22.25 12 22.25 1.75 17.6609 1.75 12Z" fill="currentColor" />
+                </g>
+                <defs><clipPath id="gallery-back-arrow-clip"><rect width="24" height="24" fill="currentColor" /></clipPath></defs>
+              </svg>
+              Volver a galerías
+            </a>
+
+            {/* Portada y encabezado esqueleto inmediato */}
+            <header className="gallery-client__hero gallery-client__hero--skeleton">
+              <div className="gallery-client__hero-media">
+                <span className="gallery-client__hero-tag">GALERÍA DE FOTOS</span>
+                <div className="gallery-client__skeleton-shimmer" />
+              </div>
+              <div className="gallery-client__hero-body">
+                <div className="gallery-client__skeleton-line gallery-client__skeleton-line--client" />
+                <div className="gallery-client__skeleton-line gallery-client__skeleton-line--title" />
+                <div className="gallery-client__hero-bar">
+                  <div className="gallery-client__hero-loading-badge">
+                    <span className="gallery-spinner" />
+                    <span>Cargando fotos del evento…</span>
+                  </div>
+                </div>
+              </div>
+            </header>
+          </>
+        )}
 
         {/* Grilla esqueleto inmediata */}
         <section className="gallery-client__grid" aria-hidden="true">
@@ -1629,11 +1860,110 @@ function PublicGallerySkeleton({ onBack }: { onBack?: (e: React.MouseEvent) => v
   )
 }
 
+function LightboxMedia({
+  photo,
+  galleryTitle,
+  index,
+}: {
+  photo: PublicPhotoGallery['photos'][number]
+  galleryTitle: string
+  index: number
+}) {
+  const hasWatermark = photo.hasWatermark !== false
+  const cacheRef = useRef<Map<string, string>>(new Map())
+  const [protectedState, setProtectedState] = useState<{ id: string; url: string } | null>(null)
+  const [readyId, setReadyId] = useState<string | null>(null)
+  const fallbackSrc = photo.thumbUrl || getMemoryThumbUrl(photo.id) || photo.url
+
+  useEffect(() => {
+    if (!hasWatermark) return
+    let active = true
+    const existing = cacheRef.current.get(photo.id)
+    if (existing) {
+      queueMicrotask(() => {
+        if (active) setProtectedState({ id: photo.id, url: existing })
+      })
+      return () => { active = false }
+    }
+    void fetchCorsPhotoBlob(photo.url)
+      .then((blob) => renderProtectedWatermarkBlob(blob, { maxDimension: 1500, quality: 0.85 }))
+      .then((watermarkedBlob) => {
+        if (!active) return
+        const objectUrl = URL.createObjectURL(watermarkedBlob)
+        const map = cacheRef.current
+        map.set(photo.id, objectUrl)
+        if (map.size > 6) {
+          const oldest = map.keys().next().value
+          if (oldest && oldest !== photo.id) {
+            const oldUrl = map.get(oldest)
+            map.delete(oldest)
+            if (oldUrl) URL.revokeObjectURL(oldUrl)
+          }
+        }
+        setProtectedState({ id: photo.id, url: objectUrl })
+      })
+      .catch(() => {
+        // Keep CSS blur + anti-AI watermark overlay fallback active
+      })
+    return () => { active = false }
+  }, [photo.id, photo.url, hasWatermark])
+
+  useEffect(() => {
+    const map = cacheRef.current
+    return () => {
+      map.forEach((url) => URL.revokeObjectURL(url))
+      map.clear()
+    }
+  }, [])
+
+  const protectedUrl = hasWatermark && protectedState?.id === photo.id ? protectedState.url : null
+  const fullLoaded = readyId === photo.id
+
+  if (hasWatermark && protectedUrl) {
+    return (
+      <div className="gallery-lightbox__media is-protected-baked">
+        <img
+          src={protectedUrl}
+          alt={`${galleryTitle}, foto ${index + 1}`}
+          draggable={false}
+          decoding="async"
+          onContextMenu={(e) => e.preventDefault()}
+          className="gallery-lightbox__img is-baked"
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div className={`gallery-lightbox__media ${hasWatermark ? 'is-watermarked' : ''}`}>
+      <img
+        src={hasWatermark ? fallbackSrc : photo.url}
+        alt={`${galleryTitle}, foto ${index + 1}`}
+        crossOrigin="anonymous"
+        draggable={false}
+        decoding="async"
+        onLoad={() => setReadyId(photo.id)}
+        onContextMenu={(e) => e.preventDefault()}
+        className={`gallery-lightbox__img ${hasWatermark ? 'is-watermarked' : ''} ${fullLoaded ? 'is-ready' : ''}`}
+      />
+      {hasWatermark && <PhotoWatermark variant="lightbox" />}
+    </div>
+  )
+}
+
 function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (path: string) => void }) {
-  const [gallery, setGallery] = useState<PublicPhotoGallery | null>(null)
-  const [selected, setSelected] = useState<string[]>([])
+  const initialCache = useMemo(() => getCachedPublishedGallery(token), [token])
+  const coverHint = useMemo(() => getGalleryHint(token), [token])
+  const loadQueue = useMemo(() => createImageLoadQueue(6, 10), [])
+
+  const [gallery, setGallery] = useState<PublicPhotoGallery | null>(() => initialCache?.data ?? null)
+  const [selected, setSelected] = useState<string[]>(() => (
+    initialCache?.data.photos
+      .filter((photo) => initialCache.data.clientSelectedPhotoIds.includes(photo.id))
+      .map((photo) => photo.id) ?? []
+  ))
   const [previewIndex, setPreviewIndex] = useState<number | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !initialCache)
   const [unavailable, setUnavailable] = useState(false)
   const [selectionError, setSelectionError] = useState('')
   const [cartSheetOpen, setCartSheetOpen] = useState(false)
@@ -1651,15 +1981,41 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
 
   useEffect(() => {
     let active = true
-    getPublishedGallery(token)
+    const cached = getCachedPublishedGallery(token)
+    if (cached && !cached.isStale) {
+      return () => { active = false }
+    }
+
+    getPublishedGallery(token, Boolean(cached?.isStale))
       .then((result) => {
-        if (active) {
-          setGallery(result)
-          setSelected(result?.photos.filter((photo) => result.clientSelectedPhotoIds.includes(photo.id)).map((photo) => photo.id) ?? [])
-          setUnavailable(!result)
+        if (!active) return
+        if (!result) {
+          if (!cached) setUnavailable(true)
+          return
         }
+        setGallery((prev) => {
+          // Avoid replacing URLs for unchanged photos on background refresh
+          if (
+            prev
+            && prev.id === result.id
+            && prev.coverPhotoId === result.coverPhotoId
+            && prev.title === result.title
+            && prev.clientName === result.clientName
+            && prev.eventDate === result.eventDate
+            && prev.photos.length === result.photos.length
+            && prev.photos.every((p, idx) => {
+              const np = result.photos[idx]
+              return np && p.id === np.id && p.hasWatermark === np.hasWatermark && p.allowDownload === np.allowDownload && p.priceArs === np.priceArs && Boolean(p.thumbUrl) === Boolean(np.thumbUrl)
+            })
+          ) {
+            return prev
+          }
+          return result
+        })
+        setSelected(result.photos.filter((photo) => result.clientSelectedPhotoIds.includes(photo.id)).map((photo) => photo.id))
+        setUnavailable(false)
       })
-      .catch(() => { if (active) setUnavailable(true) })
+      .catch(() => { if (active && !cached) setUnavailable(true) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [token])
@@ -1689,17 +2045,20 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
     }
   }, [previewIndex, gallery, isDownloadingLightbox])
 
-  // Precarga silenciosa en lightbox de la foto anterior y siguiente para navegación instantánea
+  // Precarga silenciosa en lightbox de la foto anterior y siguiente (CORS consistente para reusar caché)
   useEffect(() => {
     if (previewIndex === null || !gallery) return
     const len = gallery.photos.length
     if (len <= 1) return
     const nextIdx = (previewIndex + 1) % len
     const prevIdx = (previewIndex - 1 + len) % len
-    const nextImg = new Image()
-    nextImg.src = gallery.photos[nextIdx].url
-    const prevImg = new Image()
-    prevImg.src = gallery.photos[prevIdx].url
+    for (const idx of [nextIdx, prevIdx]) {
+      const target = gallery.photos[idx]
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.decoding = 'async'
+      img.src = target.url
+    }
   }, [previewIndex, gallery])
 
   useEffect(() => {
@@ -1760,7 +2119,7 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
   return (
     <div className="gallery-client">
       {loading ? (
-        <PublicGallerySkeleton onBack={handleBack} />
+        <PublicGallerySkeleton onBack={handleBack} hint={coverHint} />
       ) : unavailable || !gallery ? (
         <main className="gallery-client__state">
           <span className="gallery-client__empty-mark">×</span>
@@ -1775,16 +2134,31 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
         <>
           {/* Portada y encabezado full-bleed del evento debajo del navbar */}
           <header className="gallery-client__hero">
-            {(gallery.coverPhotoUrl || gallery.photos[0]?.url) ? (
-              <img
-                src={gallery.coverPhotoUrl || gallery.photos[0]?.url}
-                alt={`Portada de ${gallery.title}`}
-                className="gallery-client__hero-image"
-                draggable={false}
-                fetchPriority="high"
-                decoding="async"
-                onContextMenu={(e) => e.preventDefault()}
-              />
+            {(gallery.coverThumbUrl || gallery.coverPhotoUrl || gallery.photos[0]?.url) ? (
+              <>
+                {(gallery.coverThumbUrl || coverHint?.coverThumbUrl) && (
+                  <img
+                    src={gallery.coverThumbUrl || coverHint?.coverThumbUrl || ''}
+                    alt=""
+                    aria-hidden="true"
+                    className="gallery-client__hero-image gallery-client__hero-image--base"
+                    crossOrigin="anonymous"
+                    draggable={false}
+                    fetchPriority="high"
+                    decoding="async"
+                  />
+                )}
+                <img
+                  src={gallery.coverPhotoUrl || gallery.photos[0]?.url}
+                  alt={`Portada de ${gallery.title}`}
+                  className="gallery-client__hero-image"
+                  crossOrigin="anonymous"
+                  draggable={false}
+                  fetchPriority="high"
+                  decoding="async"
+                  onContextMenu={(e) => e.preventDefault()}
+                />
+              </>
             ) : (
               <div className="gallery-client__hero-fallback">
                 <PhotoMark />
@@ -1861,6 +2235,7 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
                       index={index}
                       galleryTitle={gallery.title}
                       isSelected={isSelected}
+                      loadQueue={loadQueue}
                       onOpenPreview={() => openPreview(index)}
                       onToggle={() => togglePhoto(photo.id)}
                     />
@@ -1909,16 +2284,11 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
                 {gallery.photos.length > 1 && (
                   <button className="gallery-lightbox__nav gallery-lightbox__nav--previous" type="button" onClick={() => navigatePreview(-1)} aria-label="Foto anterior">‹</button>
                 )}
-                <div className="gallery-lightbox__media">
-                  <img
-                    src={gallery.photos[previewIndex].url}
-                    alt={`${gallery.title}, foto ${previewIndex + 1}`}
-                    draggable={false}
-                    decoding="async"
-                    onContextMenu={(e) => e.preventDefault()}
-                  />
-                  {gallery.photos[previewIndex].hasWatermark !== false && <PhotoWatermark />}
-                </div>
+                <LightboxMedia
+                  photo={gallery.photos[previewIndex]}
+                  galleryTitle={gallery.title}
+                  index={previewIndex}
+                />
                 <div className="gallery-lightbox__caption">
                   <span>{String(previewIndex + 1).padStart(2, '0')} / {String(gallery.photos.length).padStart(2, '0')} · {cleanPhotoFilename(gallery.photos[previewIndex].filename)}</span>
                   <div className="gallery-lightbox__caption-actions">
@@ -2004,7 +2374,7 @@ function PublicGallery({ token, onNavigate }: { token: string; onNavigate?: (pat
                     <ul className="gallery-bottom-sheet__list gallery-bottom-sheet__list--large">
                       {selectedPhotos.map((photo) => (
                         <li key={photo.id} className="gallery-bottom-sheet__item gallery-bottom-sheet__item--large">
-                          <img src={photo.url} alt={cleanPhotoFilename(photo.filename)} className="gallery-bottom-sheet__thumb gallery-bottom-sheet__thumb--large" />
+                          <CartPhotoThumb photo={photo} />
                           <div className="gallery-bottom-sheet__item-info">
                             <span className="gallery-bottom-sheet__item-name" title={photo.filename}>{cleanPhotoFilename(photo.filename)}</span>
                             <span className="gallery-bottom-sheet__item-price">{photo.priceArs ? currency.format(photo.priceArs) : 'Sin cargo'}</span>
@@ -2179,8 +2549,10 @@ function DirectoryCartSheet({
               {activeItems.map(({ gallery, count }) => (
                 <li key={gallery.id} className="gallery-bottom-sheet__item">
                   <img
-                    src={gallery.coverPhotoUrl || gallery.previewPhotos[0]?.url}
+                    src={gallery.coverThumbUrl || gallery.coverPhotoUrl || gallery.previewPhotos[0]?.url}
                     alt={gallery.title}
+                    crossOrigin="anonymous"
+                    decoding="async"
                     className="gallery-bottom-sheet__thumb"
                   />
                   <div className="gallery-bottom-sheet__item-info">
@@ -2258,10 +2630,10 @@ function DirectoryCartButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-function PublishedEventCard({ gallery, onNavigate }: { gallery: PublishedGalleryLink; onNavigate?: (path: string) => void }) {
+function PublishedEventCard({ gallery, index = 0, onNavigate }: { gallery: PublishedGalleryLink; index?: number; onNavigate?: (path: string) => void }) {
   const isNew = isGalleryNew(gallery.createdAt, gallery.eventDate)
   const formattedDate = formatEventDate(gallery.eventDate)
-  const coverUrl = gallery.coverPhotoUrl || gallery.previewPhotos[0]?.url
+  const coverUrl = gallery.coverThumbUrl || gallery.coverPhotoUrl || gallery.previewPhotos[0]?.url
 
   const handleOpen = (e: React.MouseEvent) => {
     if (onNavigate && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
@@ -2276,6 +2648,7 @@ function PublishedEventCard({ gallery, onNavigate }: { gallery: PublishedGallery
         href={galleryShareUrl(gallery.shareToken)}
         onClick={handleOpen}
         onMouseEnter={() => prefetchPublishedGallery(gallery.shareToken)}
+        onFocus={() => prefetchPublishedGallery(gallery.shareToken)}
         onTouchStart={() => prefetchPublishedGallery(gallery.shareToken)}
         className="public-event-card__link"
         aria-label={`Ver fotos de ${gallery.title}`}
@@ -2285,7 +2658,9 @@ function PublishedEventCard({ gallery, onNavigate }: { gallery: PublishedGallery
             <img
               src={coverUrl}
               alt={`Portada de ${gallery.title}`}
-              loading="lazy"
+              crossOrigin="anonymous"
+              loading={index < 4 ? 'eager' : 'lazy'}
+              fetchPriority={index < 2 ? 'high' : 'auto'}
               decoding="async"
               className="public-event-card__img"
             />
@@ -2329,17 +2704,26 @@ function PublishedEventCard({ gallery, onNavigate }: { gallery: PublishedGallery
 }
 
 function PublicGalleryDirectory({ onNavigate }: { onNavigate?: (path: string) => void }) {
-  const [galleries, setGalleries] = useState<PublishedGalleryLink[]>([])
-  const [loading, setLoading] = useState(true)
+  const initialList = useMemo(() => getCachedPublishedGalleries(), [])
+  const [galleries, setGalleries] = useState<PublishedGalleryLink[]>(() => initialList?.data ?? [])
+  const [loading, setLoading] = useState(() => !initialList)
   const [failed, setFailed] = useState(false)
   const [search, setSearch] = useState('')
   const [cartModalOpen, setCartModalOpen] = useState(false)
 
   useEffect(() => {
     let active = true
-    listPublishedGalleries()
-      .then((result) => { if (active) setGalleries(result) })
-      .catch(() => { if (active) setFailed(true) })
+    const cached = getCachedPublishedGalleries()
+    if (cached && !cached.isStale) {
+      return () => { active = false }
+    }
+    listPublishedGalleries(Boolean(cached?.isStale))
+      .then((result) => {
+        if (!active) return
+        setGalleries(result)
+        setFailed(false)
+      })
+      .catch(() => { if (active && !cached) setFailed(true) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [])
@@ -2367,6 +2751,7 @@ function PublicGalleryDirectory({ onNavigate }: { onNavigate?: (path: string) =>
           src={francoPortrait}
           alt="Franco Digital Fotografía"
           className="public-gallery-hero__bg"
+          fetchPriority="high"
           decoding="async"
         />
         <div className="public-gallery-hero__overlay" aria-hidden="true" />
@@ -2447,9 +2832,18 @@ function PublicGalleryDirectory({ onNavigate }: { onNavigate?: (path: string) =>
         </div>
 
         {loading ? (
-          <div className="public-gallery-state">
-            <span className="gallery-spinner" />
-            <p>Cargando eventos…</p>
+          <div className="public-gallery-grid" aria-busy="true" aria-label="Cargando eventos">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="public-event-card is-skeleton">
+                <div className="public-event-card__media">
+                  <div className="gallery-client__skeleton-shimmer" />
+                </div>
+                <div className="public-event-card__body">
+                  <div className="gallery-client__skeleton-line" style={{ width: '68%', height: '18px', marginBottom: '0.45rem' }} />
+                  <div className="gallery-client__skeleton-line" style={{ width: '46%', height: '13px' }} />
+                </div>
+              </div>
+            ))}
           </div>
         ) : failed ? (
           <div className="public-gallery-state">
@@ -2472,8 +2866,8 @@ function PublicGalleryDirectory({ onNavigate }: { onNavigate?: (path: string) =>
           </div>
         ) : (
           <div className="public-gallery-grid">
-            {visibleGalleries.map((gallery) => (
-              <PublishedEventCard key={gallery.id} gallery={gallery} onNavigate={onNavigate} />
+            {visibleGalleries.map((gallery, index) => (
+              <PublishedEventCard key={gallery.id} gallery={gallery} index={index} onNavigate={onNavigate} />
             ))}
           </div>
         )}
@@ -2515,7 +2909,7 @@ export default function GalleryStudio({
     }
   }, [])
 
-  if (mode === 'gallery') return <PublicGallery token={token} onNavigate={onNavigate} />
+  if (mode === 'gallery') return <PublicGallery key={token} token={token} onNavigate={onNavigate} />
   if (mode === 'directory') return <PublicGalleryDirectory onNavigate={onNavigate} />
   if (!isAwsConfigured && !usingDemoGalleryStore) {
     return <main className="gallery-client__state"><h1>Panel no disponible</h1><p>La conexión segura no está configurada. Contactá al administrador del sitio.</p></main>

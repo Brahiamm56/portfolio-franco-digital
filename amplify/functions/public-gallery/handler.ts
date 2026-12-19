@@ -38,27 +38,53 @@ type PhotoRecord = {
   galleryId: string
   originalFilename: string
   storagePath: string
+  thumbPath?: string | null
   priceArs: number
   hasWatermark: boolean
   allowDownload: boolean
 }
 
+const SIGNED_URL_EXPIRES_SECONDS = 3600
+const SIGNED_URL_CACHE_TTL_MS = 10 * 60 * 1000
+const MAX_SIGNED_URL_CACHE_ENTRIES = 5000
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>()
+
 async function signedPhotoUrl(path: string) {
   if (!bucketName) throw new Error('Missing GALLERY_ASSETS_BUCKET_NAME')
-  return getSignedUrl(
+  const now = Date.now()
+  const cached = signedUrlCache.get(path)
+  if (cached && cached.expiresAt > now) {
+    return cached.url
+  }
+  const url = await getSignedUrl(
     s3,
     new GetObjectCommand({
       Bucket: bucketName,
       Key: path,
+      ResponseCacheControl: 'public, max-age=3600',
     }),
-    { expiresIn: 3600 },
+    { expiresIn: SIGNED_URL_EXPIRES_SECONDS },
   )
+  if (signedUrlCache.size >= MAX_SIGNED_URL_CACHE_ENTRIES) {
+    signedUrlCache.clear()
+  }
+  signedUrlCache.set(path, { url, expiresAt: now + SIGNED_URL_CACHE_TTL_MS })
+  return url
+}
+
+function resolveCoverPhoto(photos: PhotoRecord[], coverPhotoId?: string | null) {
+  if (coverPhotoId) {
+    const found = photos.find((p) => p.id === coverPhotoId)
+    if (found) return found
+  }
+  return photos.find((p) => p.originalFilename?.startsWith('[PORTADA]')) ?? photos[0]
 }
 
 async function photosForGallery(galleryId: string) {
   const response = await client.models.GalleryPhoto.list({
     filter: { galleryId: { eq: galleryId } },
     limit: 1000,
+    selectionSet: ['id', 'galleryId', 'originalFilename', 'storagePath', 'thumbPath', 'priceArs', 'hasWatermark', 'allowDownload'],
   })
   if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
   return (response.data ?? []) as PhotoRecord[]
@@ -66,14 +92,21 @@ async function photosForGallery(galleryId: string) {
 
 async function publicGallery(gallery: GalleryRecord) {
   const photos = await photosForGallery(gallery.id)
-  const mappedPhotos = await Promise.all(photos.map(async (photo) => ({
-    id: photo.id,
-    filename: photo.originalFilename,
-    priceArs: photo.priceArs,
-    url: await signedPhotoUrl(photo.storagePath),
-    hasWatermark: photo.hasWatermark,
-    allowDownload: photo.allowDownload,
-  })))
+  const mappedPhotos = await Promise.all(photos.map(async (photo) => {
+    const [url, thumbUrl] = await Promise.all([
+      signedPhotoUrl(photo.storagePath),
+      photo.thumbPath ? signedPhotoUrl(photo.thumbPath) : Promise.resolve(null),
+    ])
+    return {
+      id: photo.id,
+      filename: photo.originalFilename,
+      priceArs: photo.priceArs,
+      url,
+      thumbUrl,
+      hasWatermark: photo.hasWatermark,
+      allowDownload: photo.allowDownload,
+    }
+  }))
   return {
     id: gallery.id,
     title: gallery.title,
@@ -93,9 +126,11 @@ export const handler: Schema['getPublicGallery']['functionHandler'] = async (eve
       client.models.PhotoGallery.list({
         filter: { status: { eq: 'published' } },
         limit: 1000,
+        selectionSet: ['id', 'title', 'clientName', 'eventDate', 'status', 'shareToken', 'clientSelectedPhotoIds', 'coverPhotoId', 'createdAt'],
       }),
       client.models.GalleryPhoto.list({
         limit: 5000,
+        selectionSet: ['id', 'galleryId', 'originalFilename', 'storagePath', 'thumbPath', 'priceArs', 'hasWatermark', 'allowDownload'],
       }),
     ])
     if (galleriesRes.errors?.length) throw new Error(galleriesRes.errors.map((error) => error.message).join('; '))
@@ -110,15 +145,16 @@ export const handler: Schema['getPublicGallery']['functionHandler'] = async (eve
 
     return Promise.all(((galleriesRes.data ?? []) as GalleryRecord[]).map(async (gallery) => {
       const photos = photosByGallery.get(gallery.id) ?? []
-      const coverPhoto = photos.find((p) => p.id === gallery.coverPhotoId)
-      const previewCandidates = coverPhoto
-        ? [coverPhoto, ...photos.filter((p) => p.id !== coverPhoto.id).slice(0, 3)]
-        : photos.slice(0, 4)
-      const previews = await Promise.all(previewCandidates.map(async (photo) => ({
-        id: photo.id,
-        url: await signedPhotoUrl(photo.storagePath),
-      })))
-      const cover = previews.find((photo) => photo.id === gallery.coverPhotoId) ?? previews[0]
+      const coverPhoto = resolveCoverPhoto(photos, gallery.coverPhotoId)
+      const [coverPhotoUrl, coverThumbUrl] = coverPhoto
+        ? await Promise.all([
+          signedPhotoUrl(coverPhoto.storagePath),
+          coverPhoto.thumbPath ? signedPhotoUrl(coverPhoto.thumbPath) : Promise.resolve(null),
+        ])
+        : [null, null]
+      const coverPreview = coverPhoto && coverPhotoUrl
+        ? [{ id: coverPhoto.id, url: coverPhotoUrl }]
+        : []
       return {
         id: gallery.id,
         title: gallery.title,
@@ -127,10 +163,9 @@ export const handler: Schema['getPublicGallery']['functionHandler'] = async (eve
         shareToken: gallery.shareToken,
         createdAt: gallery.createdAt,
         photoCount: photos.length,
-        coverPhotoUrl: cover?.url ?? null,
-        previewPhotos: cover
-          ? [cover, ...previews.filter((photo) => photo.id !== cover.id)]
-          : previews,
+        coverPhotoUrl,
+        coverThumbUrl,
+        previewPhotos: coverPreview,
       }
     }))
   }

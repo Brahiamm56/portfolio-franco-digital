@@ -1,5 +1,6 @@
 import { getUrl, remove, uploadData } from 'aws-amplify/storage'
 import { dataClient, isAwsConfigured } from './awsClient'
+import { rememberGalleryHint, removeCachedThumbs, saveThumbBlob, supportsWebpEncode } from './photoCache'
 
 const LOCAL_GALLERIES_KEY = 'franco-digital-galleries-v2'
 const ASSET_DB_NAME = 'franco-digital-gallery-assets-v2'
@@ -10,6 +11,7 @@ const photoExtensions: Record<string, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
 }
+const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
 export const usingDemoGalleryStore = import.meta.env.DEV && !isAwsConfigured
 
@@ -20,7 +22,9 @@ export type GalleryPhoto = {
   filename: string
   priceArs: number
   url: string
+  thumbUrl?: string | null
   storagePath: string
+  thumbPath?: string | null
   hasWatermark?: boolean
   allowDownload?: boolean
 }
@@ -39,10 +43,11 @@ export type PhotoGallery = {
   photos: GalleryPhoto[]
 }
 
-export type PublicGalleryPhoto = Omit<GalleryPhoto, 'storagePath'>
+export type PublicGalleryPhoto = Omit<GalleryPhoto, 'storagePath' | 'thumbPath'>
 export type PublicPhotoGallery = Pick<PhotoGallery, 'id' | 'title' | 'clientName' | 'eventDate' | 'clientSelectedPhotoIds'> & {
   coverPhotoId?: string | null
   coverPhotoUrl?: string | null
+  coverThumbUrl?: string | null
   photos: PublicGalleryPhoto[]
 }
 
@@ -50,24 +55,30 @@ export type PublishedGalleryLink = Pick<PhotoGallery, 'id' | 'title' | 'eventDat
   clientName?: string
   photoCount?: number
   coverPhotoUrl?: string | null
+  coverThumbUrl?: string | null
   previewPhotos: Array<Pick<GalleryPhoto, 'id' | 'url'>>
 }
 
-type DemoPhoto = Omit<GalleryPhoto, 'url'>
+type DemoPhoto = Omit<GalleryPhoto, 'url' | 'thumbUrl'>
 type DemoGallery = Omit<PhotoGallery, 'photos'> & { photos: DemoPhoto[] }
-const publishedGalleryCache = new Map<string, { data: PublicPhotoGallery; timestamp: number }>()
-let publishedListCache: { data: PublishedGalleryLink[]; timestamp: number } | null = null
-const PUBLISHED_CACHE_TTL = 10 * 60 * 1000
-const PUBLISHED_LIST_STORAGE_KEY = 'franco_digital_public_list_v1'
-const PUBLISHED_GALLERY_STORAGE_PREFIX = 'franco_digital_public_gallery_v1_'
+type CacheEntry<T> = { data: T; timestamp: number }
+const publishedGalleryCache = new Map<string, CacheEntry<PublicPhotoGallery>>()
+let publishedListCache: CacheEntry<PublishedGalleryLink[]> | null = null
+const inflightGalleryRequests = new Map<string, Promise<PublicPhotoGallery | null>>()
+let inflightListRequest: Promise<PublishedGalleryLink[]> | null = null
+const prefetchedMediaTokens = new Set<string>()
+const PUBLISHED_FRESH_TTL = 2 * 60 * 1000
+const PUBLISHED_STALE_TTL = 40 * 60 * 1000
+const PUBLISHED_LIST_STORAGE_KEY = 'franco_digital_public_list_v2'
+const PUBLISHED_GALLERY_STORAGE_PREFIX = 'franco_digital_public_gallery_v2_'
 
-function readStoredCache<T>(key: string): T | null {
+function readStoredCacheEntry<T>(key: string): CacheEntry<T> | null {
   try {
     const raw = localStorage.getItem(key)
     if (!raw) return null
-    const parsed = JSON.parse(raw) as { data: T; timestamp: number }
-    if (!parsed || Date.now() - parsed.timestamp > PUBLISHED_CACHE_TTL) return null
-    return parsed.data
+    const parsed = JSON.parse(raw) as CacheEntry<T>
+    if (!parsed || typeof parsed.timestamp !== 'number' || Date.now() - parsed.timestamp > PUBLISHED_STALE_TTL) return null
+    return parsed
   } catch {
     return null
   }
@@ -81,10 +92,77 @@ function writeStoredCache<T>(key: string, data: T) {
   }
 }
 
+function removeStoredCache(key: string) {
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    // ignore
+  }
+}
+
 export function invalidatePublishedGalleryCaches(token?: string) {
-  if (token) publishedGalleryCache.delete(token)
-  else publishedGalleryCache.clear()
+  if (token) {
+    publishedGalleryCache.delete(token)
+    prefetchedMediaTokens.delete(token)
+    removeStoredCache(`${PUBLISHED_GALLERY_STORAGE_PREFIX}${token}`)
+  } else {
+    publishedGalleryCache.clear()
+    prefetchedMediaTokens.clear()
+    try {
+      const keysToRemove: string[] = []
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i)
+        if (key && (key === PUBLISHED_LIST_STORAGE_KEY || key.startsWith(PUBLISHED_GALLERY_STORAGE_PREFIX))) {
+          keysToRemove.push(key)
+        }
+      }
+      keysToRemove.forEach((key) => localStorage.removeItem(key))
+    } catch {
+      // ignore
+    }
+  }
   publishedListCache = null
+  removeStoredCache(PUBLISHED_LIST_STORAGE_KEY)
+}
+
+export function getCachedPublishedGallery(shareToken: string): { data: PublicPhotoGallery; isStale: boolean } | null {
+  if (!shareToken) return null
+  const mem = publishedGalleryCache.get(shareToken)
+  if (mem && Date.now() - mem.timestamp < PUBLISHED_STALE_TTL) {
+    return { data: mem.data, isStale: Date.now() - mem.timestamp > PUBLISHED_FRESH_TTL }
+  }
+  if (!usingDemoGalleryStore) {
+    const stored = readStoredCacheEntry<PublicPhotoGallery>(`${PUBLISHED_GALLERY_STORAGE_PREFIX}${shareToken}`)
+    if (stored) {
+      publishedGalleryCache.set(shareToken, stored)
+      return { data: stored.data, isStale: Date.now() - stored.timestamp > PUBLISHED_FRESH_TTL }
+    }
+  }
+  return null
+}
+
+export function getCachedPublishedGalleries(): { data: PublishedGalleryLink[]; isStale: boolean } | null {
+  if (publishedListCache && Date.now() - publishedListCache.timestamp < PUBLISHED_STALE_TTL) {
+    return { data: publishedListCache.data, isStale: Date.now() - publishedListCache.timestamp > PUBLISHED_FRESH_TTL }
+  }
+  if (!usingDemoGalleryStore) {
+    const stored = readStoredCacheEntry<PublishedGalleryLink[]>(PUBLISHED_LIST_STORAGE_KEY)
+    if (stored) {
+      publishedListCache = stored
+      for (const gallery of stored.data) {
+        rememberGalleryHint(gallery.shareToken, {
+          title: gallery.title,
+          clientName: gallery.clientName,
+          eventDate: gallery.eventDate,
+          photoCount: gallery.photoCount,
+          coverPhotoUrl: gallery.coverPhotoUrl ?? gallery.previewPhotos[0]?.url ?? null,
+          coverThumbUrl: gallery.coverThumbUrl ?? null,
+        })
+      }
+      return { data: stored.data, isStale: Date.now() - stored.timestamp > PUBLISHED_FRESH_TTL }
+    }
+  }
+  return null
 }
 
 export function isPhotoWatermarkEnabled(photo: {
@@ -163,12 +241,11 @@ function createShareToken() {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export async function optimizeImageForWeb(file: File, maxDimension = 2200, quality = 0.84) {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return file
-  if (!file.type.startsWith('image/') || file.size < 220 * 1024) return file
-  if (file.type === 'image/gif' || file.type === 'image/svg+xml') return file
+async function resizeImageToFile(file: File | Blob, name: string, maxDimension: number, quality: number, preferWebp: boolean): Promise<File | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null
+  if (file.type === 'image/gif' || file.type === 'image/svg+xml') return null
+  const objectUrl = URL.createObjectURL(file)
   try {
-    const objectUrl = URL.createObjectURL(file)
     const img = new Image()
     img.src = objectUrl
     await new Promise<void>((resolve, reject) => {
@@ -180,25 +257,38 @@ export async function optimizeImageForWeb(file: File, maxDimension = 2200, quali
     canvas.width = Math.max(1, Math.round(img.naturalWidth * ratio))
     canvas.height = Math.max(1, Math.round(img.naturalHeight * ratio))
     const context = canvas.getContext('2d')
-    if (!context) {
-      URL.revokeObjectURL(objectUrl)
-      return file
-    }
+    if (!context) return null
     context.drawImage(img, 0, 0, canvas.width, canvas.height)
-    URL.revokeObjectURL(objectUrl)
-    const targetType = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
+    const canWebp = preferWebp && supportsWebpEncode()
+    const targetType = canWebp ? 'image/webp' : (file.type === 'image/png' ? 'image/png' : 'image/jpeg')
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, targetType, quality))
-    if (!blob || blob.size >= file.size) return file
-    return new File([blob], file.name, { type: targetType, lastModified: Date.now() })
+    if (!blob || blob.size === 0) return null
+    const baseName = name.replace(/\.[^.]+$/, '') || 'foto'
+    const ext = photoExtensions[targetType] ?? 'jpg'
+    return new File([blob], `${baseName}.${ext}`, { type: targetType, lastModified: Date.now() })
   } catch {
-    return file
+    return null
+  } finally {
+    URL.revokeObjectURL(objectUrl)
   }
+}
+
+export async function optimizeImageForWeb(file: File, maxDimension = 2048, quality = 0.82) {
+  if (!file.type.startsWith('image/') || file.size < 160 * 1024) return file
+  const optimized = await resizeImageToFile(file, file.name, maxDimension, quality, true)
+  if (!optimized || optimized.size >= file.size) return file
+  return optimized
+}
+
+export async function createThumbnailFile(file: File | Blob, name = 'thumb', maxDimension = 760, quality = 0.72) {
+  return resizeImageToFile(file, name, maxDimension, quality, true)
 }
 
 async function demoPhotos(gallery: DemoGallery) {
   return Promise.all(gallery.photos.map(async (photo) => {
     const asset = await getDemoAsset(photo.id)
-    return { ...photo, url: asset ? URL.createObjectURL(asset) : '' }
+    const url = asset ? URL.createObjectURL(asset) : ''
+    return { ...photo, url, thumbUrl: url }
   }))
 }
 
@@ -210,15 +300,24 @@ async function signedUrl(path: string) {
 async function mapAwsPhotos(galleryId: string) {
   const response = await dataClient.models.GalleryPhoto.list({ filter: { galleryId: { eq: galleryId } }, limit: 1000 })
   if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
-  return Promise.all((response.data ?? []).map(async (photo) => ({
-    id: photo.id,
-    filename: photo.originalFilename,
-    priceArs: photo.priceArs,
-    url: await signedUrl(photo.storagePath),
-    storagePath: photo.storagePath,
-    hasWatermark: photo.hasWatermark,
-    allowDownload: photo.allowDownload,
-  })))
+  return Promise.all((response.data ?? []).map(async (photo) => {
+    const thumbPath = (photo as { thumbPath?: string | null }).thumbPath ?? null
+    const [url, thumbUrl] = await Promise.all([
+      signedUrl(photo.storagePath),
+      thumbPath ? signedUrl(thumbPath) : Promise.resolve(null),
+    ])
+    return {
+      id: photo.id,
+      filename: photo.originalFilename,
+      priceArs: photo.priceArs,
+      url,
+      thumbUrl,
+      storagePath: photo.storagePath,
+      thumbPath,
+      hasWatermark: photo.hasWatermark,
+      allowDownload: photo.allowDownload,
+    }
+  }))
 }
 
 export async function listGalleries(): Promise<PhotoGallery[]> {
@@ -270,28 +369,116 @@ export async function createGallery(input: { title: string; clientName: string; 
 }
 
 async function uploadPhotoRecord(galleryId: string, file: File, priceArs: number, hasWatermark: boolean, prefix = '') {
-  const optimized = await optimizeImageForWeb(file)
+  const [optimized, thumbFile] = await Promise.all([
+    optimizeImageForWeb(file),
+    createThumbnailFile(file, file.name, 760, 0.72),
+  ])
   const extension = photoExtensions[optimized.type] ?? 'jpg'
   const photoId = crypto.randomUUID()
-  const filename = `${prefix}${optimized.name}`
+  const filename = `${prefix}${file.name}`
   const path = `galleries/${galleryId}/${photoId}.${extension}`
+  const thumbExt = thumbFile ? (photoExtensions[thumbFile.type] ?? 'webp') : null
+  const thumbPath = thumbFile && thumbExt ? `galleries/${galleryId}/thumbs/${photoId}.${thumbExt}` : null
   if (usingDemoGalleryStore) {
     await putDemoAsset(photoId, optimized)
+    if (thumbFile) void saveThumbBlob(photoId, thumbFile)
     const galleries = readDemoGalleries()
     const gallery = galleries.find((item) => item.id === galleryId)
     if (!gallery) throw new Error('No encontramos esta galería.')
-    gallery.photos.push({ id: photoId, filename, priceArs, storagePath: photoId, hasWatermark, allowDownload: true })
+    gallery.photos.push({ id: photoId, filename, priceArs, storagePath: photoId, thumbPath: null, hasWatermark, allowDownload: true })
     writeDemoGalleries(galleries)
     return photoId
   }
   ensureAwsConfigured()
-  await uploadData({ path, data: optimized, options: { contentType: optimized.type } }).result
-  const response = await dataClient.models.GalleryPhoto.create({ id: photoId, galleryId, originalFilename: filename, storagePath: path, priceArs, hasWatermark, allowDownload: true })
+  await Promise.all([
+    uploadData({
+      path,
+      data: optimized,
+      options: { contentType: optimized.type, cacheControl: IMMUTABLE_CACHE_CONTROL },
+    }).result,
+    thumbFile && thumbPath
+      ? uploadData({
+        path: thumbPath,
+        data: thumbFile,
+        options: { contentType: thumbFile.type, cacheControl: IMMUTABLE_CACHE_CONTROL },
+      }).result
+      : Promise.resolve(),
+  ])
+  if (thumbFile) void saveThumbBlob(photoId, thumbFile)
+  const response = await dataClient.models.GalleryPhoto.create({
+    id: photoId,
+    galleryId,
+    originalFilename: filename,
+    storagePath: path,
+    thumbPath: thumbPath ?? undefined,
+    priceArs,
+    hasWatermark,
+    allowDownload: true,
+  })
   if (response.errors?.length) {
-    await remove({ path }).catch(() => undefined)
+    await Promise.all([
+      remove({ path }).catch(() => undefined),
+      thumbPath ? remove({ path: thumbPath }).catch(() => undefined) : Promise.resolve(),
+    ])
     throw new Error(response.errors.map((error) => error.message).join('; '))
   }
+  invalidatePublishedGalleryCaches()
   return photoId
+}
+
+export async function backfillMissingThumbnails(
+  galleries: PhotoGallery[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ optimized: number; failed: number }> {
+  if (usingDemoGalleryStore) return { optimized: 0, failed: 0 }
+  ensureAwsConfigured()
+  const targets = galleries.flatMap((gallery) =>
+    gallery.photos
+      .filter((photo) => !photo.thumbPath)
+      .map((photo) => ({ galleryId: gallery.id, photo })),
+  )
+  const total = targets.length
+  if (!total) return { optimized: 0, failed: 0 }
+
+  let done = 0
+  let optimized = 0
+  let failed = 0
+  let cursor = 0
+  const concurrency = 3
+
+  const worker = async () => {
+    while (cursor < total) {
+      const idx = cursor++
+      const { galleryId, photo } = targets[idx]
+      try {
+        const res = await fetch(photo.url, { mode: 'cors' })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const sourceBlob = await res.blob()
+        const thumbFile = await createThumbnailFile(sourceBlob, photo.filename, 760, 0.72)
+        if (!thumbFile) throw new Error('No se pudo generar la miniatura.')
+        const thumbExt = photoExtensions[thumbFile.type] ?? 'webp'
+        const thumbPath = `galleries/${galleryId}/thumbs/${photo.id}.${thumbExt}`
+        await uploadData({
+          path: thumbPath,
+          data: thumbFile,
+          options: { contentType: thumbFile.type, cacheControl: IMMUTABLE_CACHE_CONTROL },
+        }).result
+        const updateRes = await dataClient.models.GalleryPhoto.update({ id: photo.id, thumbPath })
+        if (updateRes.errors?.length) throw new Error(updateRes.errors.map((e) => e.message).join('; '))
+        void saveThumbBlob(photo.id, thumbFile)
+        optimized += 1
+      } catch {
+        failed += 1
+      } finally {
+        done += 1
+        onProgress?.(done, total)
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, total) }, () => worker()))
+  invalidatePublishedGalleryCaches()
+  return { optimized, failed }
 }
 
 export async function uploadGalleryCoverPhoto(galleryId: string, file: File) {
@@ -317,18 +504,21 @@ export async function setGalleryCoverPhoto(galleryId: string, photoId: string) {
     if (!gallery) throw new Error('No encontramos esta galería.')
     gallery.coverPhotoId = photoId
     writeDemoGalleries(galleries)
+    invalidatePublishedGalleryCaches()
     return
   }
   ensureAwsConfigured()
   const response = await dataClient.models.PhotoGallery.update({ id: galleryId, coverPhotoId: photoId })
   if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
+  invalidatePublishedGalleryCaches()
 }
 
 export async function setPhotoWatermark(photoId: string, hasWatermark: boolean) {
-  if (usingDemoGalleryStore) { localStorage.setItem(`gallery-photo-wm-${photoId}`, hasWatermark ? '1' : '0'); return }
+  if (usingDemoGalleryStore) { localStorage.setItem(`gallery-photo-wm-${photoId}`, hasWatermark ? '1' : '0'); invalidatePublishedGalleryCaches(); return }
   ensureAwsConfigured()
   const response = await dataClient.models.GalleryPhoto.update({ id: photoId, hasWatermark })
   if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
+  invalidatePublishedGalleryCaches()
 }
 
 export async function setAllGalleryPhotosWatermark(galleryId: string, hasWatermark: boolean, photoIds?: string[]) {
@@ -336,13 +526,15 @@ export async function setAllGalleryPhotosWatermark(galleryId: string, hasWaterma
   const ids = photoIds ?? gallery?.photos.map((photo) => photo.id) ?? []
   if (!photoIds && !gallery) throw new Error('No encontramos esta galería.')
   await Promise.all(ids.map((photoId) => setPhotoWatermark(photoId, hasWatermark)))
+  invalidatePublishedGalleryCaches()
 }
 
 export async function setPhotoDownload(photoId: string, allowDownload: boolean) {
-  if (usingDemoGalleryStore) { localStorage.setItem(`gallery-photo-dl-${photoId}`, allowDownload ? '1' : '0'); return }
+  if (usingDemoGalleryStore) { localStorage.setItem(`gallery-photo-dl-${photoId}`, allowDownload ? '1' : '0'); invalidatePublishedGalleryCaches(); return }
   ensureAwsConfigured()
   const response = await dataClient.models.GalleryPhoto.update({ id: photoId, allowDownload })
   if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
+  invalidatePublishedGalleryCaches()
 }
 
 export async function setAllGalleryPhotosDownload(galleryId: string, allowDownload: boolean, photoIds?: string[]) {
@@ -350,6 +542,7 @@ export async function setAllGalleryPhotosDownload(galleryId: string, allowDownlo
   const ids = photoIds ?? gallery?.photos.map((photo) => photo.id) ?? []
   if (!photoIds && !gallery) throw new Error('No encontramos esta galería.')
   await Promise.all(ids.map((photoId) => setPhotoDownload(photoId, allowDownload)))
+  invalidatePublishedGalleryCaches()
 }
 
 export function getGalleryDownloadSetting(galleryId: string) { return localStorage.getItem(`gallery-dl-all-${galleryId}`) !== '0' }
@@ -375,7 +568,16 @@ export async function deleteGallery(galleryId: string) {
   ensureAwsConfigured()
   const photosResponse = await dataClient.models.GalleryPhoto.list({ filter: { galleryId: { eq: galleryId } }, limit: 1000 })
   if (photosResponse.errors?.length) throw new Error(photosResponse.errors.map((error) => error.message).join('; '))
-  await Promise.all((photosResponse.data ?? []).map(async (photo) => { await remove({ path: photo.storagePath }).catch(() => undefined); await dataClient.models.GalleryPhoto.delete({ id: photo.id }) }))
+  const photos = photosResponse.data ?? []
+  await Promise.all(photos.map(async (photo) => {
+    const thumbPath = (photo as { thumbPath?: string | null }).thumbPath
+    await Promise.all([
+      remove({ path: photo.storagePath }).catch(() => undefined),
+      thumbPath ? remove({ path: thumbPath }).catch(() => undefined) : Promise.resolve(),
+    ])
+    await dataClient.models.GalleryPhoto.delete({ id: photo.id })
+  }))
+  void removeCachedThumbs(photos.map((photo) => photo.id))
   const response = await dataClient.models.PhotoGallery.delete({ id: galleryId })
   if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
   invalidatePublishedGalleryCaches()
@@ -383,57 +585,102 @@ export async function deleteGallery(galleryId: string) {
 
 export async function getPublishedGallery(shareToken: string, forceFresh = false): Promise<PublicPhotoGallery | null> {
   if (!forceFresh) {
-    const cached = publishedGalleryCache.get(shareToken)
-    if (cached && Date.now() - cached.timestamp < PUBLISHED_CACHE_TTL) return cached.data
-    if (!usingDemoGalleryStore) {
-      const stored = readStoredCache<PublicPhotoGallery>(`${PUBLISHED_GALLERY_STORAGE_PREFIX}${shareToken}`)
-      if (stored) {
-        publishedGalleryCache.set(shareToken, { data: stored, timestamp: Date.now() })
-        return stored
+    const cached = getCachedPublishedGallery(shareToken)
+    if (cached && !cached.isStale) return cached.data
+  }
+  const existing = inflightGalleryRequests.get(shareToken)
+  if (!forceFresh && existing) return existing
+
+  const request = (async (): Promise<PublicPhotoGallery | null> => {
+    if (usingDemoGalleryStore) {
+      const gallery = readDemoGalleries().find((item) => item.shareToken === shareToken && item.status === 'published')
+      if (!gallery) return null
+      const photos = await demoPhotos(gallery)
+      const cover = resolveGalleryCoverPhoto(photos, gallery.coverPhotoId)
+      const result: PublicPhotoGallery = {
+        id: gallery.id,
+        title: gallery.title,
+        clientName: gallery.clientName,
+        eventDate: gallery.eventDate,
+        clientSelectedPhotoIds: gallery.clientSelectedPhotoIds,
+        coverPhotoId: cover?.id ?? null,
+        coverPhotoUrl: cover?.url ?? null,
+        coverThumbUrl: cover?.thumbUrl ?? null,
+        photos: photos.map(({ storagePath: _storagePath, thumbPath: _thumbPath, ...photo }) => photo),
       }
+      publishedGalleryCache.set(shareToken, { data: result, timestamp: Date.now() })
+      return result
+    }
+    ensureAwsConfigured()
+    const response = await dataClient.queries.getPublicGallery({ token: shareToken }, { authMode: 'apiKey' })
+    if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
+    if (!response.data) return null
+    const mappedPhotos: PublicGalleryPhoto[] = (response.data.photos ?? [])
+      .filter((photo): photo is NonNullable<typeof photo> => Boolean(photo))
+      .map((photo) => ({
+        id: photo.id,
+        filename: photo.filename,
+        priceArs: photo.priceArs,
+        url: photo.url,
+        thumbUrl: photo.thumbUrl ?? null,
+        hasWatermark: photo.hasWatermark,
+        allowDownload: photo.allowDownload,
+      }))
+    const cover = resolveGalleryCoverPhoto(mappedPhotos, response.data.coverPhotoId)
+    const result: PublicPhotoGallery = {
+      id: response.data.id,
+      title: response.data.title,
+      clientName: response.data.clientName,
+      eventDate: response.data.eventDate ?? '',
+      clientSelectedPhotoIds: (response.data.clientSelectedPhotoIds ?? []).filter((id): id is string => Boolean(id)),
+      coverPhotoId: cover?.id ?? null,
+      coverPhotoUrl: cover?.url ?? null,
+      coverThumbUrl: cover?.thumbUrl ?? null,
+      photos: mappedPhotos,
+    }
+    publishedGalleryCache.set(shareToken, { data: result, timestamp: Date.now() })
+    writeStoredCache(`${PUBLISHED_GALLERY_STORAGE_PREFIX}${shareToken}`, result)
+    rememberGalleryHint(shareToken, {
+      title: result.title,
+      clientName: result.clientName,
+      eventDate: result.eventDate,
+      photoCount: result.photos.length,
+      coverPhotoUrl: result.coverPhotoUrl,
+      coverThumbUrl: result.coverThumbUrl,
+    })
+    return result
+  })()
+
+  inflightGalleryRequests.set(shareToken, request)
+  try {
+    return await request
+  } finally {
+    if (inflightGalleryRequests.get(shareToken) === request) {
+      inflightGalleryRequests.delete(shareToken)
     }
   }
-  if (usingDemoGalleryStore) {
-    const gallery = readDemoGalleries().find((item) => item.shareToken === shareToken && item.status === 'published')
-    if (!gallery) return null
-    const photos = await demoPhotos(gallery)
-    const result = { id: gallery.id, title: gallery.title, clientName: gallery.clientName, eventDate: gallery.eventDate, clientSelectedPhotoIds: gallery.clientSelectedPhotoIds, coverPhotoId: gallery.coverPhotoId, photos: photos.map(({ storagePath: _storagePath, ...photo }) => photo) }
-    publishedGalleryCache.set(shareToken, { data: result, timestamp: Date.now() }); return result
-  }
-  ensureAwsConfigured()
-  const response = await dataClient.queries.getPublicGallery({ token: shareToken }, { authMode: 'apiKey' })
-  if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
-  if (!response.data) return null
-  const mappedPhotos: PublicGalleryPhoto[] = (response.data.photos ?? [])
-    .filter((photo): photo is NonNullable<typeof photo> => Boolean(photo))
-    .map((photo) => ({
-      id: photo.id,
-      filename: photo.filename,
-      priceArs: photo.priceArs,
-      url: photo.url,
-      storagePath: '',
-      hasWatermark: photo.hasWatermark,
-      allowDownload: photo.allowDownload,
-    }))
-  const cover = resolveGalleryCoverPhoto(mappedPhotos, response.data.coverPhotoId)
-  const result: PublicPhotoGallery = {
-    id: response.data.id,
-    title: response.data.title,
-    clientName: response.data.clientName,
-    eventDate: response.data.eventDate ?? '',
-    clientSelectedPhotoIds: (response.data.clientSelectedPhotoIds ?? []).filter((id): id is string => Boolean(id)),
-    coverPhotoId: cover?.id ?? null,
-    coverPhotoUrl: cover?.url ?? null,
-    photos: mappedPhotos,
-  }
-  publishedGalleryCache.set(shareToken, { data: result, timestamp: Date.now() })
-  writeStoredCache(`${PUBLISHED_GALLERY_STORAGE_PREFIX}${shareToken}`, result)
-  return result
 }
 
 export function prefetchPublishedGallery(shareToken: string) {
   if (!shareToken || usingDemoGalleryStore) return
-  void getPublishedGallery(shareToken).catch(() => undefined)
+  void getPublishedGallery(shareToken)
+    .then((gallery) => {
+      if (!gallery || prefetchedMediaTokens.has(shareToken) || typeof Image === 'undefined') return
+      prefetchedMediaTokens.add(shareToken)
+      const candidates = new Set<string>()
+      const cover = gallery.coverThumbUrl || gallery.coverPhotoUrl
+      if (cover) candidates.add(cover)
+      for (const photo of gallery.photos.slice(0, 6)) {
+        candidates.add(photo.thumbUrl || photo.url)
+      }
+      for (const src of candidates) {
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.decoding = 'async'
+        img.src = src
+      }
+    })
+    .catch(() => undefined)
 }
 
 export async function refreshGalleryPhotosForExport(galleryId: string) { return (await listGalleries()).find((gallery) => gallery.id === galleryId)?.photos ?? [] }
@@ -448,46 +695,84 @@ export async function saveGalleryPhotoSelections(shareToken: string, photoIds: s
   const response = await dataClient.mutations.saveGalleryPhotoSelections({ token: shareToken, photoIds: [...new Set(photoIds)] }, { authMode: 'apiKey' })
   if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
   if (!response.data) throw new Error('No se pudo guardar la selección.')
-  invalidatePublishedGalleryCaches(shareToken)
+  // Update cached selection in-place so photo URLs remain cached and don't force re-fetches
+  const existing = publishedGalleryCache.get(shareToken)
+  if (existing) {
+    const updated: PublicPhotoGallery = { ...existing.data, clientSelectedPhotoIds: [...new Set(photoIds)] }
+    publishedGalleryCache.set(shareToken, { data: updated, timestamp: existing.timestamp })
+    writeStoredCache(`${PUBLISHED_GALLERY_STORAGE_PREFIX}${shareToken}`, updated)
+  }
 }
 
 export async function listPublishedGalleries(forceFresh = false) {
-  if (!forceFresh && publishedListCache && Date.now() - publishedListCache.timestamp < PUBLISHED_CACHE_TTL) return publishedListCache.data
-  if (!forceFresh && !usingDemoGalleryStore) {
-    const stored = readStoredCache<PublishedGalleryLink[]>(PUBLISHED_LIST_STORAGE_KEY)
-    if (stored) {
-      publishedListCache = { data: stored, timestamp: Date.now() }
-      return stored
+  if (!forceFresh) {
+    const cached = getCachedPublishedGalleries()
+    if (cached && !cached.isStale) return cached.data
+  }
+  if (!forceFresh && inflightListRequest) return inflightListRequest
+
+  const request = (async (): Promise<PublishedGalleryLink[]> => {
+    if (usingDemoGalleryStore) {
+      const result = await Promise.all(readDemoGalleries().filter((gallery) => gallery.status === 'published').map(async (gallery) => {
+        const photos = await demoPhotos(gallery); const previews = photos.slice(0, 1).map(({ id, url }) => ({ id, url })); const cover = photos.find((photo) => photo.id === gallery.coverPhotoId) ?? photos[0]
+        return {
+          id: gallery.id,
+          title: gallery.title,
+          clientName: gallery.clientName,
+          eventDate: gallery.eventDate,
+          shareToken: gallery.shareToken,
+          createdAt: gallery.createdAt,
+          photoCount: photos.length,
+          coverPhotoUrl: cover?.url ?? null,
+          coverThumbUrl: cover?.thumbUrl ?? null,
+          previewPhotos: cover ? [{ id: cover.id, url: cover.url }] : previews,
+        }
+      }))
+      publishedListCache = { data: result, timestamp: Date.now() }
+      return result
+    }
+    ensureAwsConfigured()
+    const response = await dataClient.queries.listPublicGalleries({ authMode: 'apiKey' })
+    if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
+    const result: PublishedGalleryLink[] = (response.data ?? [])
+      .filter((gallery): gallery is NonNullable<typeof gallery> => Boolean(gallery))
+      .map((gallery) => ({
+        id: gallery.id,
+        title: gallery.title,
+        clientName: gallery.clientName,
+        eventDate: gallery.eventDate ?? '',
+        shareToken: gallery.shareToken,
+        createdAt: gallery.createdAt,
+        photoCount: gallery.photoCount,
+        coverPhotoUrl: gallery.coverPhotoUrl ?? null,
+        coverThumbUrl: gallery.coverThumbUrl ?? null,
+        previewPhotos: (gallery.previewPhotos ?? [])
+          .filter((photo): photo is NonNullable<typeof photo> => Boolean(photo))
+          .map((photo) => ({ id: photo.id, url: photo.url })),
+      }))
+    publishedListCache = { data: result, timestamp: Date.now() }
+    writeStoredCache(PUBLISHED_LIST_STORAGE_KEY, result)
+    for (const gallery of result) {
+      rememberGalleryHint(gallery.shareToken, {
+        title: gallery.title,
+        clientName: gallery.clientName,
+        eventDate: gallery.eventDate,
+        photoCount: gallery.photoCount,
+        coverPhotoUrl: gallery.coverPhotoUrl ?? gallery.previewPhotos[0]?.url ?? null,
+        coverThumbUrl: gallery.coverThumbUrl ?? null,
+      })
+    }
+    return result
+  })()
+
+  inflightListRequest = request
+  try {
+    return await request
+  } finally {
+    if (inflightListRequest === request) {
+      inflightListRequest = null
     }
   }
-  if (usingDemoGalleryStore) {
-    const result = await Promise.all(readDemoGalleries().filter((gallery) => gallery.status === 'published').map(async (gallery) => {
-      const photos = await demoPhotos(gallery); const previews = photos.slice(0, 4).map(({ id, url }) => ({ id, url })); const cover = previews.find((photo) => photo.id === gallery.coverPhotoId) ?? previews[0]
-      return { id: gallery.id, title: gallery.title, clientName: gallery.clientName, eventDate: gallery.eventDate, shareToken: gallery.shareToken, createdAt: gallery.createdAt, photoCount: photos.length, coverPhotoUrl: cover?.url ?? null, previewPhotos: cover ? [cover, ...previews.filter((photo) => photo.id !== cover.id)] : previews }
-    }))
-    publishedListCache = { data: result, timestamp: Date.now() }; return result
-  }
-  ensureAwsConfigured()
-  const response = await dataClient.queries.listPublicGalleries({ authMode: 'apiKey' })
-  if (response.errors?.length) throw new Error(response.errors.map((error) => error.message).join('; '))
-  const result: PublishedGalleryLink[] = (response.data ?? [])
-    .filter((gallery): gallery is NonNullable<typeof gallery> => Boolean(gallery))
-    .map((gallery) => ({
-      id: gallery.id,
-      title: gallery.title,
-      clientName: gallery.clientName,
-      eventDate: gallery.eventDate ?? '',
-      shareToken: gallery.shareToken,
-      createdAt: gallery.createdAt,
-      photoCount: gallery.photoCount,
-      coverPhotoUrl: gallery.coverPhotoUrl ?? null,
-      previewPhotos: (gallery.previewPhotos ?? [])
-        .filter((photo): photo is NonNullable<typeof photo> => Boolean(photo))
-        .map((photo) => ({ id: photo.id, url: photo.url })),
-    }))
-  publishedListCache = { data: result, timestamp: Date.now() }
-  writeStoredCache(PUBLISHED_LIST_STORAGE_KEY, result)
-  return result
 }
 
 export function galleryShareUrl(shareToken: string) { return `${window.location.origin}/galeria/${shareToken}` }
